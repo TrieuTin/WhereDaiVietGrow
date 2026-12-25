@@ -1,0 +1,27 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 74499732d4c9e644d9faf6d1f3cb47e7, type: 3}
+  m_Name: AudioLibrary
+  m_EditorClassIdentifier: 
+  CozyVillageMusic: {fileID: 0}
+  AmbientWindLoop: {fileID: 0}
+  AmbientRainLoop: {fileID: 0}
+  WoodChopSfx: {fileID: 0}
+  GatherSfx: {fileID: 0}
+  CraftSfx: {fileID: 0}
+  HarvestSfx: {fileID: 0}
+  BuildCompleteSfx: {fileID: 0}
+  PlaceRoadSfx: {fileID: 0}
+  TierUpChimeSfx: {fileID: 0}
+  EventChimeSfx: {fileID: 0}
+  RallyDrumSfx: {fileID: 0}
+  ArrowShotSfx: {fileID: 0}
