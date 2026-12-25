@@ -20,6 +20,16 @@ namespace WhereKingdomsGrow.Core.Systems
 
         private float _raidCooldown = 190f; // Generous peaceful grace period on startup
 
+        public void Reset(bool peacefulMode)
+        {
+            PeacefulMode = peacefulMode;
+            MilitiaRallied = false;
+            WarningSecondsRemaining = 0f;
+            PendingThreatType = ThreatType.ForestWolf;
+            PendingThreatCount = 0;
+            _raidCooldown = 190f;
+        }
+
         public void SetPeacefulMode(WorldSimulation sim, bool peaceful)
         {
             PeacefulMode = peaceful;
@@ -40,6 +50,11 @@ namespace WhereKingdomsGrow.Core.Systems
 
         public void ToggleMilitiaRally(WorldSimulation sim, bool active)
         {
+            if (PeacefulMode && active)
+            {
+                MilitiaRallied = false;
+                return;
+            }
             MilitiaRallied = active;
             if (active)
             {
@@ -54,7 +69,14 @@ namespace WhereKingdomsGrow.Core.Systems
 
         public void TriggerLightIncidentNow(WorldSimulation sim, ThreatType type, int count)
         {
-            if (PeacefulMode) return;
+            if (PeacefulMode)
+            {
+                if (sim.Threats.Count > 0) sim.Threats.Clear();
+                WarningSecondsRemaining = 0f;
+                PendingThreatCount = 0;
+                MilitiaRallied = false;
+                return;
+            }
             PendingThreatType = type;
             PendingThreatCount = Math.Max(1, count);
             WarningSecondsRemaining = 14f;
@@ -73,7 +95,14 @@ namespace WhereKingdomsGrow.Core.Systems
                     sim.ActiveArrows.RemoveAt(i);
             }
 
-            if (PeacefulMode) return;
+            if (PeacefulMode)
+            {
+                if (sim.Threats.Count > 0) sim.Threats.Clear();
+                WarningSecondsRemaining = 0f;
+                PendingThreatCount = 0;
+                MilitiaRallied = false;
+                return;
+            }
 
             // 1. Schedule occasional light threat only once village has grown slightly
             if (sim.Threats.Count == 0 && WarningSecondsRemaining <= 0f && sim.Villagers.Count >= 6)
@@ -129,8 +158,8 @@ namespace WhereKingdomsGrow.Core.Systems
                 float sz = Math.Max(8f, Math.Min(WorldGrid.WorldSize - 8f, baseZ + (i % 2) * 2.5f));
                 if (sim.Grid.IsWaterAtWorld(sx, sz))
                 {
-                    sx = center + (float)Math.Cos(angle + 0.5) * (edgeR - 12f);
-                    sz = center + (float)Math.Sin(angle + 0.5) * (edgeR - 12f);
+                    sx = Math.Max(8f, Math.Min(WorldGrid.WorldSize - 8f, center + (float)Math.Cos(angle + 0.5) * (edgeR - 12f)));
+                    sz = Math.Max(8f, Math.Min(WorldGrid.WorldSize - 8f, center + (float)Math.Sin(angle + 0.5) * (edgeR - 12f)));
                 }
                 float maxHp = type == ThreatType.ForestWolf ? 42f : 58f;
                 sim.Threats.Add(new ThreatEntity
@@ -244,8 +273,8 @@ namespace WhereKingdomsGrow.Core.Systems
                 }
                 else if (dist > 0.1f)
                 {
-                    t.X += (dx / dist) * speed * dt;
-                    t.Z += (dz / dist) * speed * dt;
+                    t.X = Math.Max(2f, Math.Min(WorldGrid.WorldSize - 2f, t.X + (dx / dist) * speed * dt));
+                    t.Z = Math.Max(2f, Math.Min(WorldGrid.WorldSize - 2f, t.Z + (dz / dist) * speed * dt));
                     t.FacingY = (float)(Math.Atan2(dx, dz) * 180.0 / Math.PI);
                 }
             }

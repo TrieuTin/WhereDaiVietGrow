@@ -5,7 +5,10 @@
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner",
         "WhereKingdomsGrow.Core",
-        "WhereKingdomsGrow.Runtime"
+        "WhereKingdomsGrow.Runtime",
+        "WhereKingdomsGrow.Editor",
+        "Unity.RenderPipelines.Universal.Runtime",
+        "Unity.RenderPipelines.Core.Runtime"
     ],
     "includePlatforms": [
         "Editor"

@@ -36,12 +36,25 @@ namespace WhereKingdomsGrow.Core.Model
         public float[,] DesireWear { get; } = new float[GridSize, GridSize];
         public RoadType[,] Roads { get; } = new RoadType[GridSize, GridSize];
         public bool[,] Blocked { get; } = new bool[GridSize, GridSize];
+        public bool[,] Bridges { get; } = new bool[GridSize, GridSize];
         public List<WorldResourceNode> ResourceNodes { get; } = new List<WorldResourceNode>();
 
         public bool TerrainDirty { get; set; } = true;
         public bool WearMapDirty { get; set; } = true;
 
         private int _nextNodeId = 1;
+
+        // Reusable generation-stamped A* scratch buffers (zero large array GC allocations per FindPath!)
+        private readonly float[] _gScore = new float[GridSize * GridSize];
+        private readonly int[] _cameFrom = new int[GridSize * GridSize];
+        private readonly int[] _visitedStamp = new int[GridSize * GridSize];
+        private readonly int[] _closedStamp = new int[GridSize * GridSize];
+        private readonly MinHeap _openHeap = new MinHeap();
+        private int _searchStamp = 1;
+
+        private static readonly int[] NeighborDx = { 1, -1, 0, 0, 1, 1, -1, -1 };
+        private static readonly int[] NeighborDz = { 0, 0, 1, -1, 1, -1, 1, -1 };
+        private static readonly float[] NeighborBaseCosts = { 1f, 1f, 1f, 1f, 1.414f, 1.414f, 1.414f, 1.414f };
 
         public void Generate(int seed)
         {
@@ -103,6 +116,7 @@ namespace WhereKingdomsGrow.Core.Model
                     DesireWear[x, z] = 0f;
                     Roads[x, z] = RoadType.None;
                     Blocked[x, z] = false;
+                    Bridges[x, z] = false;
 
                     // Alluvial soil fertility: highest near water & flat central plains, lower on rocky hills
                     float fertNoise = Fbm(nx * 6.0f + ox2, nz * 6.0f + oz2, 3);
@@ -285,6 +299,22 @@ namespace WhereKingdomsGrow.Core.Model
 
         public bool IsWaterAtWorld(float wx, float wz) => SampleHeight(wx, wz) <= WaterLevel + 0.15f;
 
+        public bool IsBridge(int gx, int gz) => InBounds(gx, gz) && Bridges[gx, gz];
+
+        public bool IsBridgeAtWorld(float wx, float wz)
+        {
+            WorldToGrid(wx, wz, out int gx, out int gz);
+            return Bridges[gx, gz];
+        }
+
+        public float SampleWalkableHeight(float wx, float wz)
+        {
+            float h = SampleHeight(wx, wz);
+            if (IsBridgeAtWorld(wx, wz))
+                return Math.Max(WaterLevel + 0.65f, h);
+            return h;
+        }
+
         public bool IsNearWater(float wx, float wz, float radius)
         {
             WorldToGrid(wx, wz, out int cx, out int cz);
@@ -302,18 +332,83 @@ namespace WhereKingdomsGrow.Core.Model
             return false;
         }
 
+        public bool IsNearDryLand(float wx, float wz, float radius, bool allowExistingBridge = true)
+        {
+            WorldToGrid(wx, wz, out int cx, out int cz);
+            int rCells = Math.Max(1, (int)Math.Ceiling(radius / CellSize));
+            float rSq = radius * radius;
+            for (int dz = -rCells; dz <= rCells; dz++)
+            {
+                for (int dx = -rCells; dx <= rCells; dx++)
+                {
+                    int gx = cx + dx;
+                    int gz = cz + dz;
+                    if (!InBounds(gx, gz)) continue;
+                    Vec2f p = GridToWorld(gx, gz);
+                    float ddx = p.X - wx;
+                    float ddz = p.Z - wz;
+                    if (ddx * ddx + ddz * ddz > rSq) continue;
+                    if (!IsWater(gx, gz) || (allowExistingBridge && Bridges[gx, gz]))
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Marks river/terrain cells covered by a constructed WoodenBridge as walkable bridge cells,
+        /// allowing A* pathfinding to cross water smoothly along the bridge deck.
+        /// </summary>
+        public void SetBridgeFootprint(float wx, float wz, float rotationY, float length, float width, bool active)
+        {
+            float rad = rotationY * (float)(Math.PI / 180.0);
+            float sinR = (float)Math.Sin(rad);
+            float cosR = (float)Math.Cos(rad);
+            float halfLen = length * 0.5f + CellSize * 0.45f;
+            float halfWid = width * 0.5f + CellSize * 0.35f;
+            float boundR = (float)Math.Sqrt(halfLen * halfLen + halfWid * halfWid) + CellSize;
+
+            WorldToGrid(wx, wz, out int cx, out int cz);
+            int rCells = Math.Max(1, (int)Math.Ceiling(boundR / CellSize));
+
+            for (int dz = -rCells; dz <= rCells; dz++)
+            {
+                for (int dx = -rCells; dx <= rCells; dx++)
+                {
+                    int gx = cx + dx;
+                    int gz = cz + dz;
+                    if (!InBounds(gx, gz)) continue;
+
+                    Vec2f p = GridToWorld(gx, gz);
+                    float rx = p.X - wx;
+                    float rz = p.Z - wz;
+                    float localZ = rx * sinR + rz * cosR;
+                    float localX = rx * cosR - rz * sinR;
+
+                    if (Math.Abs(localZ) <= halfLen && Math.Abs(localX) <= halfWid)
+                    {
+                        Bridges[gx, gz] = active;
+                        if (active)
+                            Blocked[gx, gz] = false;
+                    }
+                }
+            }
+        }
+
         public float SampleFertility(float wx, float wz)
         {
             WorldToGrid(wx, wz, out int gx, out int gz);
             return Fertility[gx, gz];
         }
 
-        public float GetMovementSpeedMultiplier(float wx, float wz)
+        public float GetMovementSpeedMultiplier(float wx, float wz, float mudFactor = 0f)
         {
             WorldToGrid(wx, wz, out int gx, out int gz);
             if (Roads[gx, gz] == RoadType.BrickStone) return 1.35f;
+            if (Bridges[gx, gz]) return 1.25f;
             float wear = DesireWear[gx, gz];
-            return 1.0f + wear * 0.22f;
+            float mudPenalty = 1.0f - 0.15f * Clamp01(mudFactor);
+            return (1.0f + wear * 0.22f) * mudPenalty;
         }
 
         /// <summary>
@@ -450,7 +545,8 @@ namespace WhereKingdomsGrow.Core.Model
         }
 
         /// <summary>
-        /// Weighted A* pathfinder that naturally prefers Desire Paths and Stone/Brick village roads!
+        /// Weighted A* pathfinder that naturally prefers Desire Paths, Wooden Bridges, and Stone/Brick village roads!
+        /// Uses reusable generation-stamped scratch buffers for fast, low-GC performance with 200+ villagers.
         /// </summary>
         public List<Vec2f> FindPath(Vec2f start, Vec2f goal, int maxIterations = 900)
         {
@@ -460,41 +556,37 @@ namespace WhereKingdomsGrow.Core.Model
             if (sx == gx && sz == gz)
                 return new List<Vec2f> { goal };
 
-            int total = GridSize * GridSize;
-            var gScore = new float[total];
-            var cameFrom = new int[total];
-            var closed = new bool[total];
-            for (int i = 0; i < total; i++)
+            if (++_searchStamp >= int.MaxValue - 2)
             {
-                gScore[i] = float.MaxValue;
-                cameFrom[i] = -1;
+                Array.Clear(_visitedStamp, 0, _visitedStamp.Length);
+                Array.Clear(_closedStamp, 0, _closedStamp.Length);
+                _searchStamp = 1;
             }
+            int stamp = _searchStamp;
 
             int startIdx = sz * GridSize + sx;
             int goalIdx = gz * GridSize + gx;
-            gScore[startIdx] = 0f;
+            _visitedStamp[startIdx] = stamp;
+            _gScore[startIdx] = 0f;
+            _cameFrom[startIdx] = -1;
 
-            var open = new MinHeap();
-            open.Push(startIdx, Heuristic(sx, sz, gx, gz));
+            _openHeap.Clear();
+            _openHeap.Push(startIdx, Heuristic(sx, sz, gx, gz));
 
             int bestIdx = startIdx;
             float bestH = Heuristic(sx, sz, gx, gz);
             int iterations = 0;
 
-            int[] dxs = { 1, -1, 0, 0, 1, 1, -1, -1 };
-            int[] dzs = { 0, 0, 1, -1, 1, -1, 1, -1 };
-            float[] baseCosts = { 1f, 1f, 1f, 1f, 1.414f, 1.414f, 1.414f, 1.414f };
-
-            while (open.Count > 0 && iterations++ < maxIterations)
+            while (_openHeap.Count > 0 && iterations++ < maxIterations)
             {
-                int cur = open.Pop();
+                int cur = _openHeap.Pop();
                 if (cur == goalIdx)
                 {
                     bestIdx = cur;
                     break;
                 }
-                if (closed[cur]) continue;
-                closed[cur] = true;
+                if (_closedStamp[cur] == stamp) continue;
+                _closedStamp[cur] = stamp;
 
                 int cx = cur % GridSize;
                 int cz = cur / GridSize;
@@ -505,31 +597,39 @@ namespace WhereKingdomsGrow.Core.Model
                     bestIdx = cur;
                 }
 
+                float hCurCell = Bridges[cx, cz] ? Math.Max(WaterLevel + 0.65f, Heights[cx, cz]) : Heights[cx, cz];
+                float curG = _gScore[cur];
+
                 for (int d = 0; d < 8; d++)
                 {
-                    int nx = cx + dxs[d];
-                    int nz = cz + dzs[d];
+                    int nx = cx + NeighborDx[d];
+                    int nz = cz + NeighborDz[d];
                     if (!InBounds(nx, nz)) continue;
 
                     int nIdx = nz * GridSize + nx;
-                    if (closed[nIdx]) continue;
-                    if (IsWater(nx, nz) && nIdx != goalIdx) continue;
+                    if (_closedStamp[nIdx] == stamp) continue;
+
+                    bool isBridgeCell = Bridges[nx, nz];
+                    if (IsWater(nx, nz) && !isBridgeCell && nIdx != goalIdx) continue;
                     if (Blocked[nx, nz] && nIdx != goalIdx && nIdx != startIdx) continue;
 
-                    // Path preference: Stone/Brick roads & Desire Paths lower traversal cost
+                    // Path preference: Stone/Brick roads, Bridges & Desire Paths lower traversal cost
                     float terrainMult = Roads[nx, nz] == RoadType.BrickStone
                         ? 0.58f
-                        : (1.0f - DesireWear[nx, nz] * 0.34f);
+                        : (isBridgeCell ? 0.65f : (1.0f - DesireWear[nx, nz] * 0.34f));
 
-                    float slopeCost = Math.Abs(Heights[nx, nz] - Heights[cx, cz]) * 0.35f;
-                    float tentativeG = gScore[cur] + baseCosts[d] * terrainMult + slopeCost;
+                    float hNextCell = isBridgeCell ? Math.Max(WaterLevel + 0.65f, Heights[nx, nz]) : Heights[nx, nz];
+                    float slopeCost = Math.Abs(hNextCell - hCurCell) * 0.35f;
+                    float tentativeG = curG + NeighborBaseCosts[d] * terrainMult + slopeCost;
 
-                    if (tentativeG < gScore[nIdx])
+                    float existingG = _visitedStamp[nIdx] == stamp ? _gScore[nIdx] : float.MaxValue;
+                    if (tentativeG < existingG)
                     {
-                        cameFrom[nIdx] = cur;
-                        gScore[nIdx] = tentativeG;
+                        _visitedStamp[nIdx] = stamp;
+                        _cameFrom[nIdx] = cur;
+                        _gScore[nIdx] = tentativeG;
                         float f = tentativeG + Heuristic(nx, nz, gx, gz) * 0.92f;
-                        open.Push(nIdx, f);
+                        _openHeap.Push(nIdx, f);
                     }
                 }
             }
@@ -542,11 +642,18 @@ namespace WhereKingdomsGrow.Core.Model
                 int px = trace % GridSize;
                 int pz = trace / GridSize;
                 path.Add(GridToWorld(px, pz));
-                trace = cameFrom[trace];
+                trace = _visitedStamp[trace] == stamp ? _cameFrom[trace] : -1;
             }
             path.Reverse();
-            if (path.Count == 0 || path[path.Count - 1].DistanceTo(goal) > 1.2f)
+            if (bestIdx == goalIdx)
+            {
+                if (path.Count == 0 || path[path.Count - 1].DistanceTo(goal) > 0.6f)
+                    path.Add(goal);
+            }
+            else if (path.Count == 0 && (!IsWaterAtWorld(goal.X, goal.Z) || IsBridgeAtWorld(goal.X, goal.Z)))
+            {
                 path.Add(goal);
+            }
             return path;
         }
 
@@ -570,7 +677,7 @@ namespace WhereKingdomsGrow.Core.Model
                 amp *= 0.5f;
                 freq *= 2.02f;
             }
-            return total / norm;
+            return norm > 0f ? total / norm : 0f;
         }
 
         private static float ValueNoise(float x, float z)
@@ -602,7 +709,9 @@ namespace WhereKingdomsGrow.Core.Model
 
         private static float SmoothStep(float e0, float e1, float x)
         {
-            float t = Clamp01((x - e0) / (e1 - e0));
+            float span = e1 - e0;
+            if (Math.Abs(span) < 1e-6f) return x >= e1 ? 1f : 0f;
+            float t = Clamp01((x - e0) / span);
             return t * t * (3f - 2f * t);
         }
 
@@ -612,8 +721,10 @@ namespace WhereKingdomsGrow.Core.Model
 
         private sealed class MinHeap
         {
-            private readonly List<(int node, float prio)> _items = new List<(int, float)>();
+            private readonly List<(int node, float prio)> _items = new List<(int, float)>(256);
             public int Count => _items.Count;
+
+            public void Clear() => _items.Clear();
 
             public void Push(int node, float prio)
             {

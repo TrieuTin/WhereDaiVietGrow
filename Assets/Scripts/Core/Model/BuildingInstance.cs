@@ -51,6 +51,7 @@ namespace WhereKingdomsGrow.Core.Model
         {
             get
             {
+                if (Materials == null) return true;
                 for (int i = 0; i < Materials.Count; i++)
                 {
                     if (Materials[i].Delivered < Materials[i].Required) return false;
@@ -65,10 +66,13 @@ namespace WhereKingdomsGrow.Core.Model
             {
                 if (IsConstructed && !IsUpgrading) return 1f;
                 float matReq = 0f, matDel = 0f;
-                for (int i = 0; i < Materials.Count; i++)
+                if (Materials != null)
                 {
-                    matReq += Materials[i].Required;
-                    matDel += Materials[i].Delivered;
+                    for (int i = 0; i < Materials.Count; i++)
+                    {
+                        matReq += Materials[i].Required;
+                        matDel += Materials[i].Delivered;
+                    }
                 }
                 float matRatio = matReq > 0f ? (matDel / matReq) : 1f;
                 float workRatio = BuildWorkRequired > 0f ? Math.Min(1f, BuildWorkDone / BuildWorkRequired) : 1f;
@@ -94,7 +98,11 @@ namespace WhereKingdomsGrow.Core.Model
         {
             float rad = RotationY * (float)(Math.PI / 180.0);
             float dist = Definition.FootprintRadius + 1.1f;
-            return new Vec2f(X + (float)Math.Sin(rad) * dist, Z + (float)Math.Cos(rad) * dist);
+            float ex = X + (float)Math.Sin(rad) * dist;
+            float ez = Z + (float)Math.Cos(rad) * dist;
+            ex = ex < 2f ? 2f : (ex > WorldGrid.WorldSize - 2f ? WorldGrid.WorldSize - 2f : ex);
+            ez = ez < 2f ? 2f : (ez > WorldGrid.WorldSize - 2f ? WorldGrid.WorldSize - 2f : ez);
+            return new Vec2f(ex, ez);
         }
     }
 }

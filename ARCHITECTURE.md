@@ -83,13 +83,14 @@ flowchart TB
 ## 3. Bản Đồ Mã Nguồn Hiện Có
 
 ### 3.1. Lõi Mô Phỏng (`Assets/Scripts/Core/`)
-- `Model/Enums.cs` — Khai báo toàn bộ enum: `ResourceType` (13), `BuildingType` (21), `BuildingCategory` (4), `Season` (4), `WeatherType` (4), `VillageTier` (4), `JobType` (15), `VillagerState` (10), `VillagerEmotion` (8), `RoadType`, `WorldNodeType` (5), `ThreatType` (2), `VillageEventType` (4), `Vec2f`, `ResourceAmount`.
-- `Model/ResourceInventory.cs` — Sổ cái 13 tài nguyên, sức chứa kho động (`StorageCapacity`), tiêu thụ/cộng dồn an toàn.
-- `Model/BuildingCatalog.cs` — Bảng thông số tĩnh của toàn bộ 21 công trình (`FootprintRadius`, `BuildCosts`, `WorkSecondsRequired`, `MaxWorkers`, `HousingCapacity`, `StorageBonus`, `HappinessAura`, `WarmthRadius`, `UpgradesTo`, `RecipeInputs/Outputs`).
+- `Model/Enums.cs` — Khai báo toàn bộ enum: `ResourceType` (13), `BuildingType` (25 — gồm `WoodenBridge`, `VillageGate`, `BuffaloBarn`, `RiverTradeDock`), `BuildingCategory` (4), `Season` (4), `WeatherType` (4), `VillageTier` (4), `JobType` (16 — gồm `Herder`), `VillagerState` (10), `VillagerEmotion` (8), `RoadType`, `WorldNodeType` (5), `ThreatType` (2), `VillageEventType` (4), `Vec2f`, `ResourceAmount`.
+- `Model/ResourceInventory.cs` — Sổ cái 13 tài nguyên, sức chứa kho động (`StorageCapacity`), tiêu thụ/cộng dồn an toàn kèm callback tự động ghi nhận vào `EconomyStatsTracker`.
+- `Model/BuildingCatalog.cs` — Bảng thông số tĩnh của toàn bộ 25 công trình (`FootprintRadius`, `BuildCosts`, `WorkSecondsRequired`, `MaxWorkers`, `HousingCapacity`, `StorageBonus`, `HappinessAura`, `WarmthRadius`, `IsBridge`, `IsGate`, `IsBuffaloBarn`, `IsTradeDock`, `UpgradesTo`, `RecipeInputs/Outputs`).
+- `Model/BuffaloEntity.cs`, `Model/TradeOffer.cs`, `Model/EconomyStatsTracker.cs` — Thực thể Trâu cày/kéo gỗ, danh sách mặt hàng Chợ phiên và bộ thống kê Thu/Chi 4 mùa.
 - `Model/WorldGrid.cs` — Bản đồ thung lũng `128×128` ô (`CellSize = 2.0f` => `256m × 256m`, `WaterLevel = 2.0f`):
   - Sinh địa hình đồi bao quanh thung lũng trung tâm, sông uốn lượn, ao cá, đất phù sa màu mỡ, ~620 cụm tài nguyên tự nhiên + cụm khởi đầu quanh tâm.
-  - **Desire Paths:** `DesireWear[x,z]` (`0..1`) tăng theo bước chân dân làng có lan nhẹ 4 ô kề; phai dần vào Xuân/Hạ nếu bỏ hoang; `Roads[x,z]` hỗ trợ nâng cấp `RoadType.BrickStone`.
-  - **A* Pathfinding (`FindPath`):** Ưu tiên đường gạch (`cost × 0.58`) và lối mòn cỏ (`cost × (1 - 0.34 × wear)`), tránh nước và vùng `Blocked` của công trình.
+  - **Desire Paths & Bridges:** `DesireWear[x,z]` (`0..1`), `Roads[x,z]`, và `Bridges[x,z]` cho phép băng qua sông qua `WoodenBridge` với chiều cao mặt cầu `SampleWalkableHeight`.
+  - **A* Pathfinding (`FindPath`):** Dùng buffer tái sử dụng chống GC + hàng đợi time-sliced trong `VillagerAISystem` (`MaxPathComputationsPerTick = 10`), ưu tiên đường gạch (`cost × 0.58`), cầu gỗ (`cost × 0.65`) và lối mòn cỏ (`cost × (1 - 0.34 × wear)`).
 - `Model/BuildingInstance.cs` — Trạng thái thực tế từng công trình: tọa độ tự do `(X, Z, RotationY)`, 3 giai đoạn xây dựng (`VisualStage`: `0` bãi cọc -> `1` khung gỗ -> `2` hoàn chỉnh), vật liệu đã giao, nâng cấp `ThatchHut -> TileHouse`, độ tăng trưởng lúa (`CropGrowth`) & độ phì nhiêu cục bộ (`LocalSoilFertility`).
 - `Model/VillagerEntity.cs` — Thực thể từng người dân: tên, họ gia đình, tuổi, nhà ở, nơi làm việc, 4 nhu cầu (`Hunger`, `Warmth`, `Rest`, `Happiness`), trang bị (`HasWarmCoat`, `HasTools`), vật phẩm đang vác (`IsCarrying`), trạng thái dân binh, đường đi A* và `LifeLog` (12 dòng nhật ký gần nhất).
 - `Model/ThreatEntity.cs` — Định nghĩa `ThreatEntity` (sói rừng / trộm nhỏ), `ArrowProjectileEvent`, `VillageEvent`.
@@ -99,24 +100,29 @@ flowchart TB
 - `Systems/VillagerAISystem.cs` — Vòng đời hành vi 24 giờ: `06:00–17:30` làm việc/khuân vật liệu/dựng nhà/làm ruộng -> `17:30–21:30` tụ tập trò chuyện quanh Bếp Lửa/Đình Làng/Quán Trà -> `21:30–05:50` về nhà ngủ; ưu tiên ăn khi đói, sưởi ấm mùa Đông; chuyển sang Dân binh khi `MilitiaRallied`.
 - `Systems/ProgressionAndEventSystem.cs` — Đánh giá 4 cấp bậc làng, đón cư dân mới mỗi đầu mùa khi còn chỗ ở & Hạnh phúc ≥ 55%, sinh sự kiện Chợ phiên / Đêm hội Sân đình / Đoàn dân di cư.
 - `Systems/DefenseSystem.cs` — Bật/tắt `PeacefulMode`, cảnh báo sớm `14s`, Chòi Canh tự bắn tên, Lũy Tre làm chậm 65%, quy tắc không phá hủy công trình (`Integrity >= 70%`).
-- `Systems/WorldSimulation.cs` — Facade chính gọi `Tick(realDeltaSeconds)` với sub-step cố định (`<= 0.05s`) và `ExportSaveData()` / `LoadSaveData()` qua DTO `SimulationSaveData`.
+- `Systems/BuffaloSystem.cs` & `Systems/TradeSystem.cs` — Điều khiển Trâu cày ruộng (+35% sản lượng, +20% tốc độ lúa) & kéo vật liệu xây dựng (×3 sức mang), và hệ thống Thương Thuyền cập bến giao dịch nhiều mặt hàng.
+- `Systems/WorldSimulation.cs` — Facade chính gọi `Tick(realDeltaSeconds)` với sub-step cố định (`<= 0.05s`), quản lý `MudFactor`, `AreRiverLanternsActive`, sự kiện `OnSeasonAutoSaveRequested`, và `ExportSaveData()` / `LoadSaveData()` (`SaveVersion = 2`, tương thích ngược v1).
 
 ### 3.2. Lớp Trình Diễn Unity (`Assets/Scripts/Runtime/` & `Assets/Shaders/`)
-- `Profiles/VisualRegistrySO.cs` — ScriptableObject override Prefab 3D cho từng `BuildingType`, `WorldNodeType`, Villager, Threat (sẽ bổ sung `VisualRenderMode` ở Phase 0).
+- `Contracts/IGameContracts.cs` — `IGameReadModel` & `IGameCommandBus` tách rời hoàn toàn UI khỏi Core/Bootstrap.
+- `Profiles/VisualRegistrySO.cs` — ScriptableObject chọn `VisualRenderMode` (`PrimitiveGreybox` / `ProceduralLowPoly` / `BlenderCustomAssets`) và override Prefab 3D Blender.
 - `Profiles/AudioLibrarySO.cs` — ScriptableObject override nhạc nền & SFX.
-- `Visuals/ProceduralMeshBuilder.cs` & `Visuals/VietnameseModelFactory.cs` — Bộ sinh mesh Low-Poly Stylized (mái đao cong, nón lá, cây đa, lũy tre, ruộng lúa nước, 3 giai đoạn xây dựng, đèn lồng).
+- `Visuals/IVillageModelFactory.cs`, `Visuals/GreyboxModelFactory.cs`, `Visuals/ProceduralMeshBuilder.cs`, `Visuals/VietnameseModelFactory.cs` — Bộ dựng hình thể cơ bản Greybox (Phase 0–3) và Low-Poly Stylized + Blender overrides (Phase 4) cho đủ 25 công trình.
+- `Visuals/VillagerAnimatorBridge.cs` & `Visuals/CozyVfxController.cs` — Cầu nối Animator & Empty Sockets (`Socket_Carry`/`Weapon`/`Cargo`) cho nhân vật Blender, URP Global Volume (`Bloom`, `Tonemapping ACES`, `ColorAdjustments`, `Vignette`) và khói bếp/lửa trại VFX (`Socket_Smoke`).
 - `Visuals/TerrainViewController.cs` — Dựng mesh địa hình + `MeshCollider` + cập nhật `Texture2D _ControlMap` (`R=DesireWear, G=StoneRoad, B=Fertility, A=Shore`) cho shader địa hình + mặt nước sông/ao.
 - `Visuals/DayNightLightingController.cs` — Mặt trời/trăng 24h, sương mù chuyển sắc theo mùa & Particle mưa/tuyết bám theo camera.
-- `Controllers/GameBootstrap.cs` — Khởi tạo & đồng bộ toàn bộ pool hình ảnh, điều khiển vòng lặp `Update()`, Lưu/Tải file JSON tại `Application.persistentDataPath/where_kingdoms_grow_save.json`.
+- `Controllers/GameBootstrap.cs` — Triển khai `IGameReadModel`/`IGameCommandBus` (gồm `GetBuildingIcon`), đồng bộ visual pools + Animator + VFX, chuyển nóng `VisualRenderMode`, Lưu/Tải 5 khe + Auto-Save JSON.
 - `Controllers/SeamlessRtsCamera.cs` — Camera zoom mượt từ `74m` (toàn thung lũng, góc `58°`) xuống `5.5m` (ngang vai dân làng, góc `20°`) + chế độ Follow Villager.
 - `Controllers/PlacementController.cs` — Ghost đặt nhà xoay góc (`R`, `Shift` căn lưới), tự bật overlay độ phì nhiêu đất khi đặt `RicePaddy`, cọ lát đường gạch, chọn nhà/dân bằng Raycast.
 - `Controllers/AmbientAudioController.cs` — Tổng hợp procedural âm thanh gió, mưa, chặt gỗ, chuông ngũ cung, trống làng (ưu tiên `AudioLibrarySO` nếu đã gắn clip).
-- `UI/VietnameseHudController.cs` — Toàn bộ HUD Tiếng Việt uGUI (Phase 1 sẽ chia tách thành các Widget độc lập trong `Runtime/UI/Widgets/`).
+- `UI/UiStyleFactory.cs`, `UI/UiModalFader.cs`, `UI/VietnameseHudController.cs`, `UI/Widgets/*` — 15 Widget độc lập mang mỹ thuật Giấy Dó & Gỗ Sơn Son, gắn icon 25 công trình và hiệu ứng fade mượt trên modal.
 - `Shaders/WKG_TerrainDesirePath.shader`, `WKG_StylizedWater.shader`, `WKG_StylizedVertexLit.shader` — 3 shader URP tùy chỉnh không lỗi biên dịch.
 
 ### 3.3. Editor & Kiểm Thử
-- `Assets/Scripts/Editor/WhereKingdomsGrowSetup.cs` — Menu `Where Kingdoms Grow/Setup Main Scene & Default Assets` và hàm batchmode `BatchSetupProject`.
-- `Assets/Scripts/Tests/EditMode/WorldSimulationTests.cs` — Bộ 10 NUnit test đang PASS 100%.
+- `Assets/Scripts/Editor/WhereKingdomsGrowSetup.cs` — Menu `Where Kingdoms Grow/Setup Main Scene & Default Assets` (bật URP Post-Processing, dựng thư mục Blender & bake 25 thumbnails mặc định) và hàm batchmode `BatchSetupProject`.
+- `Assets/Scripts/Editor/BlenderAssetBinder.cs` & `ThumbnailBaker.cs` — Quét `.fbx`/`.glb`/`.prefab` trong `Assets/Art/Blender/*` -> tạo Prefab & gắn vào `VisualRegistry.asset`, kiểm toán mesh/material/pivot/footprint, và chụp 25 icon PNG vào `Assets/Resources/Thumbnails/`.
+- `Assets/Scripts/Tests/EditMode/` (`WorldSimulationTests.cs`, `SoakAndBalanceTests.cs`, `StressTests.cs`, `Phase3AcceptanceTests.cs`, `BlenderAssetAuditTests.cs`) — **35 EditMode tests** (Stress 200 dân `0.245ms/tick`, 25 tiêu chí Phase 3, Audit Blender & VFX & 25 Thumbnails).
+- `Assets/Scripts/Tests/PlayMode/MainSceneSmokeTests.cs` — **4 PlayMode Smoke Tests** tải trực tiếp `MainScene.unity` (kiểm tra 15 Widgets, 3 RenderModes, 5 Save Slots, Minimap, Post-Processing, Icons, Smoke VFX & Animator Bridge).
 
 ---
 

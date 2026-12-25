@@ -15,6 +15,13 @@ namespace WhereKingdomsGrow.Runtime.Profiles
         public AudioClip AmbientWindLoop;
         public AudioClip AmbientRainLoop;
 
+        [Header("Seasonal Vietnamese Folk Music (Optional Overrides)")]
+        public AudioClip SpringFolkMusic;
+        public AudioClip SummerFolkMusic;
+        public AudioClip AutumnFolkMusic;
+        public AudioClip WinterFolkMusic;
+        public AudioClip FestivalMusic;
+
         [Header("SFX (Optional Overrides)")]
         public AudioClip WoodChopSfx;
         public AudioClip GatherSfx;

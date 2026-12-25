@@ -12,6 +12,14 @@ namespace WhereKingdomsGrow.Core.Model
         public bool IsFemale;
         public int Age; // In years (grows gently over seasons)
 
+        // Family & generations
+        public int PartnerVillagerId = -1;
+        public int ParentIdA = -1;
+        public int ParentIdB = -1;
+
+        public bool IsChild => Age < 14;
+        public bool IsElder => Age >= 60;
+
         public int HomeBuildingId = -1;
         public int JobBuildingId = -1;
         public JobType Job = JobType.Laborer;
@@ -48,6 +56,7 @@ namespace WhereKingdomsGrow.Core.Model
         [NonSerialized] public List<Vec2f> Path = new List<Vec2f>();
         [NonSerialized] public int PathIndex;
         [NonSerialized] public float FootstepAccum;
+        [NonSerialized] public bool HasPendingPathRequest;
 
         // Personal daily life journal (shown in Villager Inspector!)
         public List<string> LifeLog = new List<string>();
@@ -70,7 +79,7 @@ namespace WhereKingdomsGrow.Core.Model
 
         public void ClearPath()
         {
-            Path.Clear();
+            if (Path != null) Path.Clear();
             PathIndex = 0;
         }
     }

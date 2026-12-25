@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using WhereKingdomsGrow.Core.Localization;
 using WhereKingdomsGrow.Core.Model;
 
@@ -41,35 +42,223 @@ namespace WhereKingdomsGrow.Core.Systems
 
         public void OnNewSeason(WorldSimulation sim, Season newSeason, int year)
         {
-            // Age villagers once per year in Spring
+            // 1. Age villagers once per year in Spring (coming-of-age at 14, graceful retirement at 60)
             if (newSeason == Season.Spring && year > 1)
             {
                 for (int i = 0; i < sim.Villagers.Count; i++)
-                    sim.Villagers[i].Age++;
+                {
+                    var v = sim.Villagers[i];
+                    v.Age++;
+                    if (v.Age == 14)
+                    {
+                        v.AddLog("Trưởng thành tuổi 14, bắt đầu phụ giúp việc làng!");
+                    }
+                    else if (v.Age == 60)
+                    {
+                        RetireVillager(sim, v);
+                    }
+                }
             }
 
-            // Natural cozy village growth when there is open housing & happy villagers
+            SyncHouseResidents(sim);
+
+            // 2. Pair eligible single adults living in the same house
+            PairEligibleCouples(sim);
+
+            // 3. Partnered couples with open home capacity & happy village welcome newborn children
+            int newborns = TryWelcomeNewbornChildren(sim);
+
+            // 4. Natural cozy village migration when open housing remains & villagers are happy
             int cap = sim.GetTotalHousingCapacity();
             int pop = sim.Villagers.Count;
             float avgHappy = sim.GetAverageHappiness();
+            int newcomers = 0;
             if (pop < cap && pop < 220 && avgHappy >= 55f)
             {
-                int newcomers = Math.Min(cap - pop, avgHappy >= 72f ? 2 : 1);
+                newcomers = Math.Min(cap - pop, avgHappy >= 72f ? 2 : 1);
                 for (int i = 0; i < newcomers; i++)
                     sim.SpawnNewVillager(isChild: sim.Rng.NextDouble() < 0.35);
+            }
 
+            if (newborns > 0 && newcomers > 0)
+                sim.NotifyToast($"{ViLocalization.GetSeasonName(newSeason)} về — chào đón {newborns} em bé và {newcomers} nhân khẩu mới vào làng!");
+            else if (newborns > 0)
+                sim.NotifyToast($"{ViLocalization.GetSeasonName(newSeason)} về — làng hân hoan chào đón {newborns} em bé mới ra đời!");
+            else if (newcomers > 0)
                 sim.NotifyToast($"{ViLocalization.GetSeasonName(newSeason)} về — đón thêm {newcomers} nhân khẩu mới vào làng!");
-            }
             else
-            {
                 sim.NotifyToast($"Chào đón {ViLocalization.GetSeasonName(newSeason)}, Năm {year}!");
-            }
 
             // Autumn Harvest Festival opportunity!
             if (newSeason == Season.Autumn && sim.ActiveEvent == null)
             {
                 SpawnHarvestFestivalEvent(sim);
             }
+        }
+
+        private static void RetireVillager(WorldSimulation sim, VillagerEntity v)
+        {
+            if (v.JobBuildingId != -1)
+            {
+                var work = sim.GetBuildingById(v.JobBuildingId);
+                if (work != null)
+                    work.AssignedWorkerIds.Remove(v.Id);
+            }
+            if (v.IsCarrying && v.CarriedAmount > 0)
+            {
+                sim.Inventory.AddUnclamped(v.CarriedResource, v.CarriedAmount);
+                v.IsCarrying = false;
+                v.CarriedAmount = 0;
+            }
+            v.JobBuildingId = -1;
+            v.TargetBuildingId = -1;
+            v.Job = JobType.Laborer;
+            v.IsMilitiaActive = false;
+            v.State = VillagerState.Idle;
+            v.StateTimer = 0f;
+            v.AddLog("Bước sang tuổi 60, an nhàn nghỉ hưu bên sân đình & quán trà.");
+        }
+
+        private static void SyncHouseResidents(WorldSimulation sim)
+        {
+            for (int i = 0; i < sim.Buildings.Count; i++)
+            {
+                var b = sim.Buildings[i];
+                for (int r = b.ResidentIds.Count - 1; r >= 0; r--)
+                {
+                    var rv = sim.GetVillagerById(b.ResidentIds[r]);
+                    if (rv == null || rv.HomeBuildingId != b.Id)
+                        b.ResidentIds.RemoveAt(r);
+                }
+            }
+
+            for (int i = 0; i < sim.Villagers.Count; i++)
+            {
+                var v = sim.Villagers[i];
+                if (v.HomeBuildingId == -1) continue;
+                var home = sim.GetBuildingById(v.HomeBuildingId);
+                if (home != null && !home.ResidentIds.Contains(v.Id))
+                    home.ResidentIds.Add(v.Id);
+            }
+        }
+
+        private static bool AreCloseRelatives(VillagerEntity a, VillagerEntity b)
+        {
+            if (a.ParentIdA == b.Id || a.ParentIdB == b.Id || b.ParentIdA == a.Id || b.ParentIdB == a.Id)
+                return true;
+            if (a.ParentIdA != -1 && (a.ParentIdA == b.ParentIdA || a.ParentIdA == b.ParentIdB))
+                return true;
+            if (a.ParentIdB != -1 && (a.ParentIdB == b.ParentIdA || a.ParentIdB == b.ParentIdB))
+                return true;
+            return false;
+        }
+
+        private static void PairEligibleCouples(WorldSimulation sim)
+        {
+            for (int i = 0; i < sim.Villagers.Count; i++)
+            {
+                var a = sim.Villagers[i];
+                if (a.PartnerVillagerId != -1 && sim.GetVillagerById(a.PartnerVillagerId) == null)
+                    a.PartnerVillagerId = -1;
+                if (a.PartnerVillagerId != -1 || a.HomeBuildingId == -1 || a.Age < 18 || a.Age > 52)
+                    continue;
+
+                for (int j = i + 1; j < sim.Villagers.Count; j++)
+                {
+                    var b = sim.Villagers[j];
+                    if (b.PartnerVillagerId != -1 && sim.GetVillagerById(b.PartnerVillagerId) == null)
+                        b.PartnerVillagerId = -1;
+                    if (b.PartnerVillagerId != -1 || b.HomeBuildingId != a.HomeBuildingId)
+                        continue;
+                    if (b.Age < 18 || b.Age > 52 || b.IsFemale == a.IsFemale)
+                        continue;
+                    if (AreCloseRelatives(a, b))
+                        continue;
+
+                    a.PartnerVillagerId = b.Id;
+                    b.PartnerVillagerId = a.Id;
+                    a.Happiness = Math.Min(100f, a.Happiness + 6f);
+                    b.Happiness = Math.Min(100f, b.Happiness + 6f);
+                    a.AddLog($"Nên duyên vợ chồng cùng {b.Name}.");
+                    b.AddLog($"Nên duyên vợ chồng cùng {a.Name}.");
+                    break;
+                }
+            }
+        }
+
+        private static int TryWelcomeNewbornChildren(WorldSimulation sim)
+        {
+            if (sim.Villagers.Count >= 220 || sim.GetAverageHappiness() < 60f)
+                return 0;
+
+            int newborns = 0;
+            const int maxNewbornsPerSeason = 3;
+            var visited = new HashSet<int>();
+            int initialCount = sim.Villagers.Count;
+
+            for (int i = 0; i < initialCount; i++)
+            {
+                if (newborns >= maxNewbornsPerSeason || sim.Villagers.Count >= 220)
+                    break;
+
+                var a = sim.Villagers[i];
+                if (a.PartnerVillagerId == -1 || a.HomeBuildingId == -1 || visited.Contains(a.Id))
+                    continue;
+
+                var b = sim.GetVillagerById(a.PartnerVillagerId);
+                if (b == null || b.PartnerVillagerId != a.Id || b.HomeBuildingId != a.HomeBuildingId)
+                    continue;
+
+                visited.Add(a.Id);
+                visited.Add(b.Id);
+
+                if (a.Age < 18 || a.Age > 52 || b.Age < 18 || b.Age > 52)
+                    continue;
+
+                var home = sim.GetBuildingById(a.HomeBuildingId);
+                if (home == null || !home.IsConstructed || home.Definition.HousingCapacity <= 0)
+                    continue;
+                if (home.ResidentIds.Count >= home.Definition.HousingCapacity)
+                    continue;
+
+                var father = !a.IsFemale ? a : b;
+                var mother = a.IsFemale ? a : b;
+                string surname = !string.IsNullOrEmpty(father.FamilySurname) ? father.FamilySurname : mother.FamilySurname;
+                bool isFemale = sim.Rng.Next(2) == 0;
+                Vec2f spawn = home.GetEntryPoint();
+                if (sim.Grid.IsWaterAtWorld(spawn.X, spawn.Z))
+                    spawn = new Vec2f(home.X, home.Z);
+                spawn = new Vec2f(
+                    Math.Max(4f, Math.Min(WorldGrid.WorldSize - 4f, spawn.X)),
+                    Math.Max(4f, Math.Min(WorldGrid.WorldSize - 4f, spawn.Z)));
+
+                var child = new VillagerEntity
+                {
+                    Id = sim.AllocateId(),
+                    IsFemale = isFemale,
+                    FamilySurname = surname,
+                    Name = ViLocalization.GenerateVillagerName(sim.Rng, isFemale, surname),
+                    Age = 0,
+                    ParentIdA = father.Id,
+                    ParentIdB = mother.Id,
+                    HomeBuildingId = home.Id,
+                    X = spawn.X,
+                    Z = spawn.Z,
+                    Hunger = 92f,
+                    Warmth = 95f,
+                    Rest = 95f,
+                    Happiness = 84f
+                };
+                child.AddLog($"Chào đời bình an trong gia đình họ {surname} tại {sim.VillageName}.");
+
+                sim.Villagers.Add(child);
+                home.ResidentIds.Add(child.Id);
+                father.AddLog($"Chào đón con nhỏ {child.Name} ra đời!");
+                mother.AddLog($"Chào đón con nhỏ {child.Name} ra đời!");
+                newborns++;
+            }
+
+            return newborns;
         }
 
         public void EvaluateVillageTier(WorldSimulation sim)

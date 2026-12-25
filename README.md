@@ -23,11 +23,13 @@ Tựa game xây dựng làng mạc thư giãn kết hợp mô phỏng lối số
    - Chế độ **Hòa Bình** tắt hoàn toàn mối đe dọa.
    - Chế độ **Phòng Thủ Nhẹ**: có cảnh báo sớm trước khi sói rừng/nhóm trộm nhỏ xuất hiện; **Chòi Canh** tự bắn tên, **Lũy Tre** làm chậm, nút **Triệu Tập Dân Binh** gọi dân cầm giáo ra giữ làng rồi tự quay về làm ruộng. Công trình không bao giờ bị phá hủy vĩnh viễn.
 
-## Cách mở và chạy trong Unity 6
+## Cách chơi ngay
 
-1. Mở Unity Hub -> **Add project from disk** -> chọn thư mục `d:\WhereKingdomsGrow` (dùng Unity `6000.0.84f1`).
-2. Mở scene `Assets/Scenes/MainScene.unity` (nếu cần tạo lại scene mặc định, chọn menu `Where Kingdoms Grow -> Setup Main Scene & Default Assets`).
-3. Bấm **Play** để bắt đầu lập làng ngay!
+- **Chơi bản Windows x64 đã đóng gói (không cần Unity):** Mở trực tiếp `Builds/Windows/WhereKingdomsGrow.exe` (tổng gói `94.78 MB`).
+- **Mở và phát triển trong Unity 6:**
+  1. Mở Unity Hub -> **Add project from disk** -> chọn thư mục `d:\WhereKingdomsGrow` (dùng Unity `6000.0.84f1`).
+  2. Mở scene `Assets/Scenes/MainScene.unity` (nếu cần tạo lại scene mặc định, chọn menu `Where Kingdoms Grow -> Setup Main Scene & Default Assets`).
+  3. Bấm **Play** để bắt đầu lập làng ngay! (Có thể build lại `.exe` bất cứ lúc nào qua menu `Where Kingdoms Grow -> Build Windows x64 Standalone (.exe)`).
 
 ## Phím điều khiển
 
@@ -49,6 +51,9 @@ Tựa game xây dựng làng mạc thư giãn kết hợp mô phỏng lối số
 - [Agent.md](Agent.md) — Luật vận hành, ranh giới sở hữu thư mục cho 4 Agent (`pm-coordinator`, `code-architect`, `ui-designer`, `qa-tester`) và lệnh kiểm chứng Unity 6.
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Kiến trúc kỹ thuật, ranh giới Assembly, sơ đồ dữ liệu và bản đồ toàn bộ mã nguồn.
 - [Docs/TASK_BOARD.md](Docs/TASK_BOARD.md) — Bảng phân công & theo dõi tiến độ từ Phase 0 đến Phase 5.
-- [Docs/BLENDER_ART_GUIDE.md](Docs/BLENDER_ART_GUIDE.md) — Quy chuẩn chế độ Greybox thử nghiệm & bảng kích thước/quy cách xuất file `.fbx` từ Blender sang Unity 6 URP.
+- [Docs/BLENDER_ART_GUIDE.md](Docs/BLENDER_ART_GUIDE.md) — Quy chuẩn chế độ Greybox thử nghiệm & hướng dẫn quy trình vẽ Blender.
+- [Docs/BLENDER_ASSET_SPEC.md](Docs/BLENDER_ASSET_SPEC.md) — **Bản đặc tả đóng băng chính thức (Phase 3 Lock)** cho toàn bộ 25 công trình, 5 nhân vật, 5 tài nguyên & Empty Sockets khi vẽ Blender ở Phase 4.
 - [Docs/QA_PLAYBOOK.md](Docs/QA_PLAYBOOK.md) — Sổ tay kiểm thử tự động, tiêu chí nghiệm thu và mẫu báo cáo lỗi cho Agent QA.
+- [Docs/QA_SIGN_OFF.md](Docs/QA_SIGN_OFF.md) — Biên bản nghiệm thu chính thức 25/25 tiêu chí Phase 3 Gameplay Lock (`33/33` tests PASS).
+- [Docs/RELEASE_NOTES.md](Docs/RELEASE_NOTES.md) — Ghi chú phát hành bản `v1.0.0` (42/42 tests PASS & kết quả kiểm thử `WhereKingdomsGrow.exe`).
 

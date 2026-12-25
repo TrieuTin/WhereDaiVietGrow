@@ -11,6 +11,7 @@ namespace WhereKingdomsGrow.Runtime.Visuals
     public class DayNightLightingController : MonoBehaviour
     {
         public Light SunLight;
+        public bool WeatherEffectsEnabled { get; set; } = true;
         private ParticleSystem _rainParticles;
         private ParticleSystem _snowParticles;
 
@@ -77,7 +78,6 @@ namespace WhereKingdomsGrow.Runtime.Visuals
 
             float t = time.TimeOfDay; // 0..24
             // Sun rises ~06:00, peaks ~12:30, sets ~19:00
-            float sunAngle = ((t - 6f) / 13f) * 180f;
             bool isDay = t >= 5.5f && t <= 19.5f;
             float pitch = isDay ? Mathf.Clamp(Mathf.Sin(Mathf.Clamp01((t - 5.5f) / 14f) * Mathf.PI) * 68f + 12f, 10f, 76f) : 42f;
             float yaw = isDay ? Mathf.Lerp(-75f, 105f, Mathf.Clamp01((t - 5.5f) / 14f)) : 145f;
@@ -122,15 +122,20 @@ namespace WhereKingdomsGrow.Runtime.Visuals
                 _snowParticles.transform.position = weatherAnchor;
             }
 
-            ToggleParticles(_rainParticles, time.CurrentWeather == WeatherType.Rain);
-            ToggleParticles(_snowParticles, time.CurrentWeather == WeatherType.Snow);
+            ToggleParticles(_rainParticles, WeatherEffectsEnabled && time.CurrentWeather == WeatherType.Rain, clearWhenStopped: !WeatherEffectsEnabled);
+            ToggleParticles(_snowParticles, WeatherEffectsEnabled && time.CurrentWeather == WeatherType.Snow, clearWhenStopped: !WeatherEffectsEnabled);
         }
 
-        private static void ToggleParticles(ParticleSystem ps, bool active)
+        private static void ToggleParticles(ParticleSystem ps, bool active, bool clearWhenStopped = false)
         {
             if (ps == null) return;
             if (active && !ps.isPlaying) ps.Play();
-            else if (!active && ps.isPlaying) ps.Stop();
+            else if (!active && (ps.isPlaying || (clearWhenStopped && ps.particleCount > 0)))
+            {
+                ps.Stop(true, clearWhenStopped
+                    ? ParticleSystemStopBehavior.StopEmittingAndClear
+                    : ParticleSystemStopBehavior.StopEmitting);
+            }
         }
     }
 }

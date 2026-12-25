@@ -26,7 +26,7 @@ namespace WhereKingdomsGrow.Runtime.Controllers
         public bool ShowFertilityOverlay => Mode == InteractionMode.PlaceBuilding && SelectedBuildType == BuildingType.RicePaddy;
 
         private WorldSimulation _sim;
-        private VietnameseModelFactory _factory;
+        private IVillageModelFactory _factory;
         private Camera _cam;
 
         private GameObject _ghostGo;
@@ -37,11 +37,21 @@ namespace WhereKingdomsGrow.Runtime.Controllers
         public event Action<int> OnVillagerSelected;
         public event Action OnSelectionCleared;
 
-        public void Initialize(WorldSimulation sim, VietnameseModelFactory factory, Camera cam)
+        public void Initialize(WorldSimulation sim, IVillageModelFactory factory, Camera cam)
         {
             _sim = sim;
             _factory = factory;
             _cam = cam;
+        }
+
+        public void SetModelFactory(IVillageModelFactory factory)
+        {
+            _factory = factory;
+            if (Mode == InteractionMode.PlaceBuilding)
+            {
+                BuildingType current = SelectedBuildType;
+                BeginPlaceBuilding(current);
+            }
         }
 
         public void BeginPlaceBuilding(BuildingType type)
@@ -107,9 +117,9 @@ namespace WhereKingdomsGrow.Runtime.Controllers
         private void HandleBuildingPlacement()
         {
             if (Input.GetKeyDown(KeyCode.R))
-                _ghostRotationY = (_ghostRotationY + 30f) % 360f;
+                _ghostRotationY = ((_ghostRotationY + 30f) % 360f + 360f) % 360f;
             if (Input.GetKey(KeyCode.LeftShift))
-                _ghostRotationY = (_ghostRotationY + Input.mouseScrollDelta.y * 15f) % 360f;
+                _ghostRotationY = ((_ghostRotationY + Input.mouseScrollDelta.y * 15f) % 360f + 360f) % 360f;
 
             Ray ray = _cam.ScreenPointToRay(Input.mousePosition);
             if (!RaycastGround(ray, out Vector3 hitPoint))
@@ -128,6 +138,8 @@ namespace WhereKingdomsGrow.Runtime.Controllers
             }
 
             float wy = _sim.Grid.SampleHeight(wx, wz);
+            if (SelectedBuildType == BuildingType.WoodenBridge)
+                wy = Mathf.Max(WorldGrid.WaterLevel + 0.45f, wy);
             bool valid = _sim.Economy.CanPlaceBuilding(_sim, SelectedBuildType, wx, wz, out string reason);
             PlacementStatusText = valid ? $"{reason} (Nhấn R xoay góc | Giữ Shift căn lưới)" : reason;
 

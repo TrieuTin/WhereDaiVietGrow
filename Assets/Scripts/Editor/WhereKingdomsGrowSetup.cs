@@ -39,6 +39,7 @@ namespace WhereKingdomsGrow.Editor
         {
             EnsureFolder(ResourcesDir);
             EnsureFolder(ScenesDir);
+            BlenderAssetBinder.EnsureBlenderFolders();
 
             // 1. Create or load swappable VisualRegistrySO
             var visualRegistry = AssetDatabase.LoadAssetAtPath<VisualRegistrySO>(VisualAssetPath);
@@ -65,7 +66,8 @@ namespace WhereKingdomsGrow.Editor
             cam.farClipPlane = 380f;
             cam.fieldOfView = 46f;
             camGo.AddComponent<AudioListener>();
-            camGo.AddComponent<UniversalAdditionalCameraData>();
+            var camData = camGo.AddComponent<UniversalAdditionalCameraData>();
+            camData.renderPostProcessing = true;
             camGo.AddComponent<SeamlessRtsCamera>();
             camGo.transform.position = new Vector3(114f, 22f, 106f);
             camGo.transform.LookAt(new Vector3(128f, 4f, 128f));
@@ -83,8 +85,8 @@ namespace WhereKingdomsGrow.Editor
             var bootstrap = rootGo.AddComponent<GameBootstrap>();
             bootstrap.VisualRegistry = visualRegistry;
             bootstrap.AudioLibrary = audioLibrary;
-            bootstrap.DefaultSeed = 2026;
-            bootstrap.DefaultPeacefulMode = false;
+            bootstrap.DefaultSeedValue = 2026;
+            bootstrap.DefaultPeacefulValue = false;
 
             EditorSceneManager.SaveScene(scene, MainScenePath);
 
@@ -93,6 +95,13 @@ namespace WhereKingdomsGrow.Editor
             {
                 new EditorBuildSettingsScene(MainScenePath, true)
             };
+
+            // Bundle all required URP & custom shaders so Standalone builds never strip them
+            ReleaseBuilder.EnsureBuildShadersIncluded();
+
+            // Bake default building thumbnail sprites if not generated yet
+            if (!ThumbnailBaker.AreAllThumbnailsPresent())
+                ThumbnailBaker.BakeAllBuildingThumbnails(visualRegistry);
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();

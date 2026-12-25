@@ -4,6 +4,9 @@ using UnityEditor;
 using UnityEngine;
 using WhereKingdomsGrow.Core.Model;
 using WhereKingdomsGrow.Core.Systems;
+using WhereKingdomsGrow.Runtime.Contracts;
+using WhereKingdomsGrow.Runtime.Controllers;
+using WhereKingdomsGrow.Runtime.Profiles;
 using WhereKingdomsGrow.Runtime.Visuals;
 
 namespace WhereKingdomsGrow.Tests
@@ -277,6 +280,90 @@ namespace WhereKingdomsGrow.Tests
             finally
             {
                 UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        public void GreyboxModelFactory_BuildsAllBuildingsStagesVillagersNodesAndThreats()
+        {
+            var root = new GameObject("TempGreyboxVerifyRoot");
+            try
+            {
+                IVillageModelFactory greybox = new GreyboxModelFactory();
+
+                foreach (BuildingType bt in Enum.GetValues(typeof(BuildingType)))
+                {
+                    // Test Stage 0 -> Stage 1 -> Stage 2 transitions cleanly
+                    var b = new BuildingInstance
+                    {
+                        Id = (int)bt + 100,
+                        Type = bt,
+                        IsConstructed = false,
+                        BuildWorkDone = 0f,
+                        BuildWorkRequired = 10f
+                    };
+                    var handle = greybox.CreateBuildingVisual(b, root.transform);
+                    Assert.IsNotNull(handle, $"Null greybox handle for {bt}");
+                    Assert.AreEqual(0, handle.CurrentStage);
+
+                    b.BuildWorkDone = 5f;
+                    greybox.RebuildBuildingStage(handle, b);
+                    Assert.AreEqual(1, handle.CurrentStage);
+
+                    b.IsConstructed = true;
+                    b.BuildWorkDone = 10f;
+                    greybox.RebuildBuildingStage(handle, b);
+                    Assert.AreEqual(2, handle.CurrentStage);
+
+                    if (bt == BuildingType.RicePaddy)
+                        Assert.IsNotNull(handle.CropLayer, "RicePaddy greybox must provide CropLayer for seasonal color/growth.");
+
+                    var ghost = greybox.CreatePlacementGhost(bt);
+                    Assert.IsNotNull(ghost);
+                    UnityEngine.Object.DestroyImmediate(ghost);
+                }
+
+                var vHandle = greybox.CreateVillagerVisual(new VillagerEntity { Id = 1, Name = "Trần Thị Mai", IsFemale = true }, root.transform);
+                Assert.IsNotNull(vHandle.BodyRoot);
+                Assert.IsNotNull(vHandle.CarriedBundle);
+                Assert.IsNotNull(vHandle.MilitiaSpear);
+                Assert.IsNotNull(vHandle.EmotionBadge);
+
+                foreach (WorldNodeType nt in Enum.GetValues(typeof(WorldNodeType)))
+                {
+                    var nodeGo = greybox.CreateResourceNodeVisual(new WorldResourceNode { Id = (int)nt + 1, Type = nt }, root.transform);
+                    Assert.IsNotNull(nodeGo);
+                }
+
+                foreach (ThreatType tt in Enum.GetValues(typeof(ThreatType)))
+                {
+                    var tGo = greybox.CreateThreatVisual(new ThreatEntity { Id = (int)tt + 1, Type = tt }, root.transform);
+                    Assert.IsNotNull(tGo);
+                }
+
+                Assert.IsNotNull(greybox.CreateArrowVisual(root.transform));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        public void VisualRegistryAndContracts_DefaultToPrimitiveGreyboxAndImplementInterfaces()
+        {
+            var registry = ScriptableObject.CreateInstance<VisualRegistrySO>();
+            try
+            {
+                Assert.AreEqual(VisualRenderMode.PrimitiveGreybox, registry.DefaultRenderMode);
+                Assert.IsTrue(typeof(IGameReadModel).IsAssignableFrom(typeof(GameBootstrap)));
+                Assert.IsTrue(typeof(IGameCommandBus).IsAssignableFrom(typeof(GameBootstrap)));
+                Assert.IsTrue(typeof(IVillageModelFactory).IsAssignableFrom(typeof(GreyboxModelFactory)));
+                Assert.IsTrue(typeof(IVillageModelFactory).IsAssignableFrom(typeof(VietnameseModelFactory)));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(registry);
             }
         }
     }

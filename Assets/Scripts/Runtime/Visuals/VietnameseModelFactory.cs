@@ -12,6 +12,7 @@ namespace WhereKingdomsGrow.Runtime.Visuals
         public int CurrentStage = -1;
         public GameObject ModelRoot;
         public Light WarmLight;
+        public ParticleSystem SmokeVfx;
         public Transform CropLayer;
         public Renderer CropRenderer;
         public GameObject SelectionRing;
@@ -25,6 +26,7 @@ namespace WhereKingdomsGrow.Runtime.Visuals
         public MeshRenderer CarriedRenderer;
         public Transform MilitiaSpear;
         public TextMesh EmotionBadge;
+        public VillagerAnimatorBridge AnimatorBridge;
         public float WalkPhase;
     }
 
@@ -32,9 +34,10 @@ namespace WhereKingdomsGrow.Runtime.Visuals
     /// Procedural Low-Poly Stylized Ancient Vietnamese 3D Factory!
     /// Checks VisualRegistrySO first so any custom user Prefab overrides procedural meshes seamlessly.
     /// </summary>
-    public class VietnameseModelFactory
+    public class VietnameseModelFactory : IVillageModelFactory
     {
         private readonly VisualRegistrySO _registry;
+        private readonly bool _useCustomOverrides;
         private readonly Material _litMat;
         private readonly Material _windFoliageMat;
         private readonly Material _lanternGlowMat;
@@ -61,9 +64,10 @@ namespace WhereKingdomsGrow.Runtime.Visuals
         private static readonly Color ColNonLa = new Color(0.89f, 0.80f, 0.54f);
         private static readonly Color ColSkin = new Color(0.88f, 0.72f, 0.58f);
 
-        public VietnameseModelFactory(VisualRegistrySO registry)
+        public VietnameseModelFactory(VisualRegistrySO registry, bool useCustomOverrides = true)
         {
             _registry = registry;
+            _useCustomOverrides = useCustomOverrides;
 
             Shader litShader = Shader.Find("WhereKingdomsGrow/URP/StylizedVertexLit") ?? Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
             Shader waterShader = Shader.Find("WhereKingdomsGrow/URP/StylizedWater") ?? litShader;
@@ -121,15 +125,21 @@ namespace WhereKingdomsGrow.Runtime.Visuals
             handle.CurrentType = b.Type;
 
             if (handle.ModelRoot != null)
-                Object.Destroy(handle.ModelRoot);
+            {
+                if (Application.isPlaying) Object.Destroy(handle.ModelRoot);
+                else Object.DestroyImmediate(handle.ModelRoot);
+            }
             handle.WarmLight = null;
+            handle.SmokeVfx = null;
             handle.CropLayer = null;
             handle.CropRenderer = null;
 
-            // Check custom user override in VisualRegistrySO first!
-            if (_registry != null && _registry.TryGetBuildingPrefab(b.Type, stage, out GameObject customPrefab))
+            // Check custom user override in VisualRegistrySO first (when BlenderCustomAssets mode is active)!
+            if (_useCustomOverrides && _registry != null && _registry.TryGetBuildingPrefab(b.Type, stage, out GameObject customPrefab))
             {
-                handle.ModelRoot = Object.Instantiate(customPrefab, handle.transform);
+                var inst = Object.Instantiate(customPrefab, handle.transform);
+                handle.ModelRoot = inst;
+                BindCustomBuildingSockets(handle, inst, b, stage);
                 return;
             }
 
@@ -169,7 +179,8 @@ namespace WhereKingdomsGrow.Runtime.Visuals
             // Warm lantern / campfire glow at dusk!
             if (b.Type == BuildingType.Campfire || b.Type == BuildingType.CommunalHouse || b.Type == BuildingType.TeaHouse ||
                 b.Type == BuildingType.ThatchHut || b.Type == BuildingType.TileHouse || b.Type == BuildingType.VillageKitchen ||
-                b.Type == BuildingType.Blacksmith || b.Type == BuildingType.VillageMarket)
+                b.Type == BuildingType.Blacksmith || b.Type == BuildingType.VillageMarket || b.Type == BuildingType.VillageGate ||
+                b.Type == BuildingType.RiverTradeDock)
             {
                 var lanternGo = new GameObject("WarmGlow");
                 lanternGo.transform.SetParent(modelRoot.transform, false);
@@ -191,12 +202,43 @@ namespace WhereKingdomsGrow.Runtime.Visuals
                     AttachMesh(lampVisual, "lantern_orb", BuildLanternMesh, _lanternGlowMat);
                 }
             }
+
+            // Cozy rising chimney / hearth smoke emitter on warm village hubs
+            if (HasChimneySmoke(b.Type))
+            {
+                handle.SmokeVfx = CozyVfxController.AttachChimneySmoke(
+                    modelRoot.transform,
+                    GetDefaultSmokeOffset(b.Type),
+                    isCampfire: b.Type == BuildingType.Campfire);
+            }
         }
 
         public GameObject CreatePlacementGhost(BuildingType type)
         {
             var go = new GameObject($"Ghost_{type}");
             var ghostMat = new Material(_litMat);
+            if (_useCustomOverrides && _registry != null && _registry.TryGetBuildingPrefab(type, 2, out GameObject customPrefab))
+            {
+                var inst = Object.Instantiate(customPrefab, go.transform);
+                foreach (var c in inst.GetComponentsInChildren<Collider>(true))
+                {
+                    if (Application.isPlaying) Object.Destroy(c);
+                    else Object.DestroyImmediate(c);
+                }
+                foreach (var l in inst.GetComponentsInChildren<Light>(true))
+                {
+                    if (Application.isPlaying) Object.Destroy(l);
+                    else Object.DestroyImmediate(l);
+                }
+                foreach (var ps in inst.GetComponentsInChildren<ParticleSystem>(true))
+                {
+                    if (Application.isPlaying) Object.Destroy(ps);
+                    else Object.DestroyImmediate(ps);
+                }
+                foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
+                    r.sharedMaterial = ghostMat;
+                return go;
+            }
             AttachMesh(go, $"bldg_{type}", () => BuildFinishedBuildingMesh(type), ghostMat);
             return go;
         }
@@ -213,11 +255,28 @@ namespace WhereKingdomsGrow.Runtime.Visuals
             col.height = 1.9f;
             col.center = new Vector3(0f, 0.95f, 0f);
 
-            GameObject custom = _registry != null ? (v.IsFemale ? _registry.VillagerFemalePrefab : _registry.VillagerMalePrefab) : null;
+            GameObject custom = _useCustomOverrides && _registry != null ? (v.IsFemale ? _registry.VillagerFemalePrefab : _registry.VillagerMalePrefab) : null;
             if (custom != null)
             {
                 var inst = Object.Instantiate(custom, root.transform);
                 handle.BodyRoot = inst.transform;
+
+                // Bind optional Blender sockets (Socket_Carry / Socket_Weapon)
+                Transform carryParent = FindChildRecursive(inst.transform, "Socket_Carry") ?? inst.transform;
+                var bundle = new GameObject("CarriedBundle");
+                bundle.transform.SetParent(carryParent, false);
+                bundle.transform.localPosition = carryParent == inst.transform ? new Vector3(0.32f, 1.05f, 0.25f) : Vector3.zero;
+                handle.CarriedRenderer = AttachMesh(bundle, "carry_bundle", BuildCarryBundleMesh, new Material(_litMat));
+                bundle.SetActive(false);
+                handle.CarriedBundle = bundle.transform;
+
+                Transform weaponParent = FindChildRecursive(inst.transform, "Socket_Weapon") ?? inst.transform;
+                var spear = new GameObject("MilitiaSpear");
+                spear.transform.SetParent(weaponParent, false);
+                spear.transform.localPosition = weaponParent == inst.transform ? new Vector3(0.34f, 0.7f, 0.15f) : Vector3.zero;
+                AttachMesh(spear, "militia_spear", BuildMilitiaSpearMesh, _litMat);
+                spear.SetActive(false);
+                handle.MilitiaSpear = spear.transform;
             }
             else
             {
@@ -259,6 +318,11 @@ namespace WhereKingdomsGrow.Runtime.Visuals
             tm.text = "";
             handle.EmotionBadge = tm;
 
+            var animBridge = root.GetComponentInChildren<VillagerAnimatorBridge>(true)
+                ?? root.AddComponent<VillagerAnimatorBridge>();
+            animBridge.InitializeSockets();
+            handle.AnimatorBridge = animBridge;
+
             return handle;
         }
 
@@ -267,7 +331,7 @@ namespace WhereKingdomsGrow.Runtime.Visuals
             var go = new GameObject($"Node_{node.Id}_{node.Type}");
             go.transform.SetParent(parent, false);
 
-            if (_registry != null && _registry.TryGetNodePrefab(node.Type, out GameObject custom))
+            if (_useCustomOverrides && _registry != null && _registry.TryGetNodePrefab(node.Type, out GameObject custom))
             {
                 Object.Instantiate(custom, go.transform);
                 return go;
@@ -282,7 +346,7 @@ namespace WhereKingdomsGrow.Runtime.Visuals
         {
             var go = new GameObject($"Threat_{t.Id}_{t.Type}");
             go.transform.SetParent(parent, false);
-            GameObject custom = _registry != null ? (t.Type == ThreatType.ForestWolf ? _registry.WolfPrefab : _registry.BanditPrefab) : null;
+            GameObject custom = _useCustomOverrides && _registry != null ? (t.Type == ThreatType.ForestWolf ? _registry.WolfPrefab : _registry.BanditPrefab) : null;
             if (custom != null)
             {
                 Object.Instantiate(custom, go.transform);
@@ -298,6 +362,211 @@ namespace WhereKingdomsGrow.Runtime.Visuals
             go.transform.SetParent(parent, false);
             AttachMesh(go, "arrow_mesh", BuildArrowMesh, _litMat);
             return go;
+        }
+
+        public GameObject CreateBuffaloVisual(BuffaloEntity b, Transform parent)
+        {
+            var go = new GameObject($"Buffalo_{b.Id}");
+            go.transform.SetParent(parent, false);
+
+            if (_useCustomOverrides && _registry != null && _registry.BuffaloPrefab != null)
+            {
+                var inst = Object.Instantiate(_registry.BuffaloPrefab, go.transform);
+                if (go.transform.Find("CarriedCargo") == null)
+                {
+                    Transform existingCargo = FindChildRecursive(inst.transform, "CarriedCargo");
+                    if (existingCargo != null)
+                    {
+                        existingCargo.SetParent(go.transform, true);
+                        existingCargo.gameObject.SetActive(false);
+                    }
+                    else
+                    {
+                        Transform socket = FindChildRecursive(inst.transform, "Socket_Cargo");
+                        var customCargo = new GameObject("CarriedCargo");
+                        customCargo.transform.SetParent(go.transform, false);
+                        customCargo.transform.localPosition = socket != null ? socket.localPosition : new Vector3(0f, 0f, -1.65f);
+                        AttachMesh(customCargo, "buffalo_oxcart", BuildOxCartCargoMesh, _litMat);
+                        customCargo.SetActive(false);
+                    }
+                }
+                var customBridge = go.GetComponentInChildren<VillagerAnimatorBridge>(true)
+                    ?? go.AddComponent<VillagerAnimatorBridge>();
+                customBridge.InitializeSockets();
+                return go;
+            }
+
+            AttachMesh(go, "vietnamese_buffalo", BuildVietnameseBuffaloMesh, _litMat);
+
+            // Toggleable wooden ox-cart / heavy cargo sled towed behind buffalo
+            var cargo = new GameObject("CarriedCargo");
+            cargo.transform.SetParent(go.transform, false);
+            cargo.transform.localPosition = new Vector3(0f, 0f, -1.65f);
+            AttachMesh(cargo, "buffalo_oxcart", BuildOxCartCargoMesh, _litMat);
+            cargo.SetActive(false);
+
+            var bridge = go.GetComponentInChildren<VillagerAnimatorBridge>(true)
+                ?? go.AddComponent<VillagerAnimatorBridge>();
+            bridge.InitializeSockets();
+
+            return go;
+        }
+
+        public GameObject CreateTradeBoatVisual(Transform parent)
+        {
+            var go = new GameObject("VietnameseTradeBoat");
+            go.transform.SetParent(parent, false);
+            if (_useCustomOverrides && _registry != null && _registry.TradeBoatPrefab != null)
+            {
+                Object.Instantiate(_registry.TradeBoatPrefab, go.transform);
+                return go;
+            }
+            AttachMesh(go, "vietnamese_trade_boat", BuildTradeBoatMesh, _litMat);
+
+            var bowLamp = new GameObject("BowLantern");
+            bowLamp.transform.SetParent(go.transform, false);
+            bowLamp.transform.localPosition = new Vector3(0f, 1.42f, 2.95f);
+            AttachMesh(bowLamp, "lantern_orb", BuildLanternMesh, _lanternGlowMat);
+
+            var light = bowLamp.AddComponent<Light>();
+            light.type = LightType.Point;
+            light.color = new Color(1.0f, 0.70f, 0.28f);
+            light.range = 10f;
+            light.intensity = 2.2f;
+            light.shadows = LightShadows.None;
+
+            return go;
+        }
+
+        public GameObject CreateRiverLanternVisual(Transform parent)
+        {
+            var go = new GameObject("VietnameseRiverLantern");
+            go.transform.SetParent(parent, false);
+            if (_useCustomOverrides && _registry != null && _registry.RiverLanternPrefab != null)
+            {
+                Object.Instantiate(_registry.RiverLanternPrefab, go.transform);
+                return go;
+            }
+            AttachMesh(go, "river_lantern_lotus", BuildRiverLanternLotusMesh, _litMat);
+
+            var glowGo = new GameObject("LanternCandle");
+            glowGo.transform.SetParent(go.transform, false);
+            glowGo.transform.localPosition = new Vector3(0f, 0.22f, 0f);
+            AttachMesh(glowGo, "river_lantern_orb", BuildRiverLanternOrbMesh, _lanternGlowMat);
+
+            var light = go.AddComponent<Light>();
+            light.type = LightType.Point;
+            light.color = new Color(1.0f, 0.72f, 0.28f);
+            light.range = 6.5f;
+            light.intensity = 1.6f;
+            light.shadows = LightShadows.None;
+
+            return go;
+        }
+
+        private void BindCustomBuildingSockets(BuildingVisualHandle handle, GameObject inst, BuildingInstance b, int stage)
+        {
+            // Wire warm light via existing Light component or Blender Socket_Lantern Empty
+            Light existingLight = inst.GetComponentInChildren<Light>(true);
+            if (existingLight != null)
+            {
+                handle.WarmLight = existingLight;
+            }
+            else if (stage >= 2)
+            {
+                Transform lanternSocket = FindChildRecursive(inst.transform, "Socket_Lantern");
+                if (lanternSocket != null)
+                {
+                    var lightGo = new GameObject("WarmGlow");
+                    lightGo.transform.SetParent(lanternSocket, false);
+                    var light = lightGo.AddComponent<Light>();
+                    light.type = LightType.Point;
+                    light.color = new Color(1f, 0.66f, 0.28f);
+                    light.range = b.Type == BuildingType.CommunalHouse ? 16f : 10f;
+                    light.intensity = b.Type == BuildingType.Campfire ? 4.5f : 2.6f;
+                    light.shadows = LightShadows.None;
+                    handle.WarmLight = light;
+                }
+            }
+
+            // Wire RicePaddy crop layer on Blender override prefabs (or attach fallback stalks)
+            if (b.Type == BuildingType.RicePaddy && stage >= 2)
+            {
+                Transform existingCrop = FindChildRecursive(inst.transform, "RiceStalks")
+                    ?? FindChildRecursive(inst.transform, "CropLayer");
+                if (existingCrop != null)
+                {
+                    handle.CropLayer = existingCrop;
+                    handle.CropRenderer = existingCrop.GetComponentInChildren<Renderer>(true);
+                }
+                else
+                {
+                    var cropGo = new GameObject("RiceStalks");
+                    cropGo.transform.SetParent(inst.transform, false);
+                    cropGo.transform.localPosition = new Vector3(0f, 0.20f, 0f);
+                    var mr = AttachMesh(cropGo, "paddy_stalks", () => BuildRiceStalksMesh(), new Material(_windFoliageMat));
+                    handle.CropLayer = cropGo.transform;
+                    handle.CropRenderer = mr;
+                }
+            }
+
+            // Wire chimney / campfire smoke VFX on Stage 2 (existing ParticleSystem, Socket_Smoke, or default offset)
+            if (stage >= 2)
+            {
+                ParticleSystem existingPs = inst.GetComponentInChildren<ParticleSystem>(true);
+                if (existingPs != null)
+                {
+                    handle.SmokeVfx = existingPs;
+                }
+                else if (HasChimneySmoke(b.Type))
+                {
+                    Transform smokeSocket = FindChildRecursive(inst.transform, "Socket_Smoke");
+                    if (smokeSocket != null)
+                    {
+                        handle.SmokeVfx = CozyVfxController.AttachChimneySmoke(
+                            smokeSocket,
+                            Vector3.zero,
+                            isCampfire: b.Type == BuildingType.Campfire);
+                    }
+                    else
+                    {
+                        handle.SmokeVfx = CozyVfxController.AttachChimneySmoke(
+                            inst.transform,
+                            GetDefaultSmokeOffset(b.Type),
+                            isCampfire: b.Type == BuildingType.Campfire);
+                    }
+                }
+            }
+        }
+
+        private static bool HasChimneySmoke(BuildingType type) =>
+            type == BuildingType.Campfire ||
+            type == BuildingType.TileHouse ||
+            type == BuildingType.VillageKitchen ||
+            type == BuildingType.Blacksmith ||
+            type == BuildingType.CommunalHouse;
+
+        private static Vector3 GetDefaultSmokeOffset(BuildingType type) => type switch
+        {
+            BuildingType.Campfire => new Vector3(0f, 1.25f, 0f),
+            BuildingType.TileHouse => new Vector3(-1.60f, 4.15f, -0.95f),
+            BuildingType.VillageKitchen => new Vector3(-1.80f, 4.45f, -1.10f),
+            BuildingType.Blacksmith => new Vector3(-1.80f, 4.45f, -1.10f),
+            BuildingType.CommunalHouse => new Vector3(0f, 5.45f, -0.80f),
+            _ => new Vector3(0f, 3.60f, 0f)
+        };
+
+        private static Transform FindChildRecursive(Transform root, string targetName)
+        {
+            if (root == null) return null;
+            for (int i = 0; i < root.childCount; i++)
+            {
+                Transform child = root.GetChild(i);
+                if (child.name == targetName) return child;
+                Transform nested = FindChildRecursive(child, targetName);
+                if (nested != null) return nested;
+            }
+            return null;
         }
 
         private MeshRenderer AttachMesh(GameObject go, string cacheKey, System.Func<Mesh> builder, Material mat)
@@ -413,8 +682,8 @@ namespace WhereKingdomsGrow.Runtime.Visuals
                     }
                     b.AddBox(new Vector3(0f, 1.9f, -0.4f), new Vector3(6.8f, 2.6f, 4.0f), new Color(0.62f, 0.24f, 0.16f));
                     b.AddBox(new Vector3(0f, 1.7f, 1.65f), new Vector3(2.4f, 2.2f, 0.18f), ColGoldTrim * 0.85f);
-                    // Double-sweeping curved terracotta roof (Mái Đao Cong Đình Làng!)
-                    b.AddCurvedVietnameseRoof(new Vector3(0f, 3.15f, 0f), 10.6f, 8.2f, 2.4f, 0.68f, ColTerracotta, ColGoldTrim);
+                    // Double-sweeping curved terracotta roof (Mái Đao Cong Đình Làng! Fits within 2*R = 10.8m)
+                    b.AddCurvedVietnameseRoof(new Vector3(0f, 3.15f, 0f), 10.0f, 8.0f, 2.4f, 0.68f, ColTerracotta, ColGoldTrim);
                     b.AddCurvedVietnameseRoof(new Vector3(0f, 4.95f, 0f), 6.2f, 4.6f, 1.65f, 0.50f, ColTerracotta * 1.05f, ColGoldTrim);
                     break;
 
@@ -464,9 +733,9 @@ namespace WhereKingdomsGrow.Runtime.Visuals
                     break;
 
                 case BuildingType.FishingDock:
-                    // Bến Đánh Cá: wooden jetty extending over the water + small thatched shelter + sampan boat
-                    b.AddBox(new Vector3(0f, 0.35f, 1.2f), new Vector3(2.4f, 0.22f, 5.2f), ColWarmWood);
-                    for (int iz = -1; iz <= 3; iz++)
+                    // Bến Đánh Cá: wooden jetty extending over the water + small thatched shelter + sampan boat (fits within 2*R = 6.4m)
+                    b.AddBox(new Vector3(0f, 0.35f, 0.9f), new Vector3(2.4f, 0.22f, 4.6f), ColWarmWood);
+                    for (int iz = -1; iz <= 2; iz++)
                     {
                         b.AddCylinder(new Vector3(-1.0f, -0.9f, iz * 1.1f), 0.12f, 0.12f, 1.45f, 5, ColDarkWood);
                         b.AddCylinder(new Vector3(1.0f, -0.9f, iz * 1.1f), 0.12f, 0.12f, 1.45f, 5, ColDarkWood);
@@ -474,7 +743,7 @@ namespace WhereKingdomsGrow.Runtime.Visuals
                     b.AddBox(new Vector3(0f, 1.15f, -1.3f), new Vector3(2.6f, 1.6f, 2.0f), ColMudWall);
                     b.AddCurvedVietnameseRoof(new Vector3(0f, 1.95f, -1.3f), 3.4f, 2.8f, 1.2f, 0.15f, ColThatch, ColBambooDry);
                     // Little sampan boat tied alongside
-                    b.AddBox(new Vector3(2.1f, 0.18f, 2.1f), new Vector3(0.95f, 0.32f, 2.6f), ColDarkWood, 10f);
+                    b.AddBox(new Vector3(2.0f, 0.18f, 1.7f), new Vector3(0.95f, 0.32f, 2.5f), ColDarkWood, 10f);
                     break;
 
                 case BuildingType.BambooPalisade:
@@ -488,6 +757,64 @@ namespace WhereKingdomsGrow.Runtime.Visuals
                     b.AddBox(new Vector3(0f, 1.1f, 0f), new Vector3(3.8f, 0.16f, 0.34f), ColBambooDry);
                     b.AddPolyBlob(new Vector3(-1.1f, 2.1f, 0.1f), new Vector3(0.9f, 0.65f, 0.7f), ColLeafBright, 2, 5, 2);
                     b.AddPolyBlob(new Vector3(1.0f, 2.2f, -0.1f), new Vector3(0.95f, 0.65f, 0.7f), ColLeaf, 2, 5, 5);
+                    break;
+
+                case BuildingType.WoodenBridge:
+                    // Cầu Gỗ Qua Sông: arched rustic Vietnamese wooden footbridge spanning ~9m along local Z!
+                    // Deep riverbed timber pilings
+                    for (int iz = -3; iz <= 3; iz += 2)
+                    {
+                        float pz = iz * 1.25f;
+                        b.AddCylinder(new Vector3(-1.35f, -2.2f, pz), 0.16f, 0.14f, 2.45f, 6, ColDarkWood);
+                        b.AddCylinder(new Vector3(1.35f, -2.2f, pz), 0.16f, 0.14f, 2.45f, 6, ColDarkWood);
+                    }
+                    // Longitudinal timber stringers
+                    b.AddBox(new Vector3(-1.25f, 0.06f, 0f), new Vector3(0.24f, 0.22f, 9.0f), ColDarkWood);
+                    b.AddBox(new Vector3(1.25f, 0.06f, 0f), new Vector3(0.24f, 0.22f, 9.0f), ColDarkWood);
+                    // Transverse timber deck planks with subtle traditional arch
+                    for (int ip = -7; ip <= 7; ip++)
+                    {
+                        float pz = ip * 0.58f;
+                        float arch = Mathf.Cos((ip / 7f) * Mathf.PI * 0.5f) * 0.14f;
+                        Color plankCol = (ip % 2 == 0) ? ColWarmWood : ColWarmWood * 0.94f;
+                        b.AddBox(new Vector3(0f, 0.16f + arch, pz), new Vector3(3.2f, 0.14f, 0.50f), plankCol);
+                    }
+                    // Side rail posts & bamboo/timber handrails
+                    for (int ip = -4; ip <= 4; ip += 2)
+                    {
+                        float pz = ip * 1.05f;
+                        float arch = Mathf.Cos((ip / 4f) * Mathf.PI * 0.5f) * 0.14f;
+                        b.AddCylinder(new Vector3(-1.46f, 0.18f + arch, pz), 0.09f, 0.08f, 0.96f, 5, ColDarkWood);
+                        b.AddCylinder(new Vector3(1.46f, 0.18f + arch, pz), 0.09f, 0.08f, 0.96f, 5, ColDarkWood);
+                    }
+                    b.AddBox(new Vector3(-1.46f, 1.08f, 0f), new Vector3(0.14f, 0.12f, 8.9f), ColBambooDry);
+                    b.AddBox(new Vector3(1.46f, 1.08f, 0f), new Vector3(0.14f, 0.12f, 8.9f), ColBambooDry);
+                    b.AddBox(new Vector3(-1.46f, 0.65f, 0f), new Vector3(0.10f, 0.09f, 8.8f), ColWarmWood);
+                    b.AddBox(new Vector3(1.46f, 0.65f, 0f), new Vector3(0.10f, 0.09f, 8.8f), ColWarmWood);
+                    break;
+
+                case BuildingType.VillageGate:
+                    // Cổng Làng Cổ: iconic twin masonry piers, open arched walkway underneath, plaque & curved terracotta roof (fits within 2*R = 5.2m)
+                    // Left & right stone plinths
+                    b.AddBox(new Vector3(-1.65f, 0.25f, 0f), new Vector3(1.10f, 0.50f, 1.50f), ColStone);
+                    b.AddBox(new Vector3(1.65f, 0.25f, 0f), new Vector3(1.10f, 0.50f, 1.50f), ColStone);
+                    // Main whitewashed masonry piers (leaving 2.38m wide central open walkway!)
+                    b.AddBox(new Vector3(-1.65f, 1.75f, 0f), new Vector3(0.92f, 2.65f, 1.25f), ColPlaster);
+                    b.AddBox(new Vector3(1.65f, 1.75f, 0f), new Vector3(0.92f, 2.65f, 1.25f), ColPlaster);
+                    // Side decorative low wing walls (outer edge +-2.525m <= 2.6m)
+                    b.AddBox(new Vector3(-2.25f, 0.90f, 0f), new Vector3(0.55f, 1.45f, 0.68f), ColMudWall);
+                    b.AddBox(new Vector3(2.25f, 0.90f, 0f), new Vector3(0.55f, 1.45f, 0.68f), ColMudWall);
+                    // Wooden gate frame columns inside the arch
+                    b.AddCylinder(new Vector3(-1.18f, 0.2f, 0.40f), 0.10f, 0.09f, 2.85f, 6, ColDarkWood);
+                    b.AddCylinder(new Vector3(1.18f, 0.2f, 0.40f), 0.10f, 0.09f, 2.85f, 6, ColDarkWood);
+                    b.AddCylinder(new Vector3(-1.18f, 0.2f, -0.40f), 0.10f, 0.09f, 2.85f, 6, ColDarkWood);
+                    b.AddCylinder(new Vector3(1.18f, 0.2f, -0.40f), 0.10f, 0.09f, 2.85f, 6, ColDarkWood);
+                    // Overhead timber arch lintel & gilded village nameplate plaque (hoành phi)
+                    b.AddBox(new Vector3(0f, 3.05f, 0f), new Vector3(4.5f, 0.52f, 1.30f), ColDarkWood);
+                    b.AddBox(new Vector3(0f, 3.05f, 0.68f), new Vector3(2.1f, 0.44f, 0.12f), ColGoldTrim);
+                    b.AddBox(new Vector3(0f, 3.05f, -0.68f), new Vector3(2.1f, 0.44f, 0.12f), ColGoldTrim);
+                    // Grand sweeping curved terracotta roof (Mái Đao Cong, max width 4.9*1.04 = 5.10m <= 5.2m)
+                    b.AddCurvedVietnameseRoof(new Vector3(0f, 3.30f, 0f), 4.9f, 2.6f, 1.55f, 0.38f, ColTerracotta, ColGoldTrim);
                     break;
 
                 case BuildingType.Watchtower:
@@ -515,6 +842,50 @@ namespace WhereKingdomsGrow.Runtime.Visuals
                     b.AddBox(new Vector3(2.2f, 0.80f, 2.2f), new Vector3(1.1f, 0.6f, 0.8f), ColDarkWood);
                     break;
 
+                case BuildingType.BuffaloBarn:
+                    // Chuồng Trâu Cày: traditional Vietnamese thatched buffalo shelter, timber posts, hay bale stack & bamboo corral
+                    b.AddBox(new Vector3(0f, 0.10f, 0.3f), new Vector3(6.2f, 0.20f, 6.2f), new Color(0.54f, 0.44f, 0.28f));
+                    b.AddBox(new Vector3(0f, 1.15f, -2.4f), new Vector3(5.0f, 2.1f, 0.32f), ColMudWall);
+                    b.AddBox(new Vector3(-2.4f, 1.15f, -1.1f), new Vector3(0.32f, 2.1f, 2.6f), ColMudWall);
+                    b.AddBox(new Vector3(2.4f, 1.15f, -1.1f), new Vector3(0.32f, 2.1f, 2.6f), ColMudWall);
+                    for (int ix = -2; ix <= 2; ix += 2)
+                        b.AddCylinder(new Vector3(ix * 1.15f, 0.15f, 0.2f), 0.13f, 0.11f, 2.15f, 6, ColDarkWood);
+                    b.AddCurvedVietnameseRoof(new Vector3(0f, 2.25f, -1.1f), 6.2f, 3.8f, 1.75f, 0.14f, ColThatch, ColBambooDry);
+                    // Golden hay trough & stacked straw bundles
+                    b.AddBox(new Vector3(-1.3f, 0.48f, -0.5f), new Vector3(1.5f, 0.55f, 0.75f), ColWarmWood);
+                    b.AddPolyBlob(new Vector3(1.5f, 0.65f, -0.9f), new Vector3(0.95f, 0.65f, 0.85f), ColThatch * 1.08f, 2, 6, 4);
+                    // Bamboo paddock fence rails extending forward
+                    for (int iz = 0; iz <= 2; iz++)
+                    {
+                        float fz = 0.5f + iz * 1.25f;
+                        b.AddCylinder(new Vector3(-2.8f, 0.12f, fz), 0.09f, 0.08f, 1.15f, 5, ColBambooDry);
+                        b.AddCylinder(new Vector3(2.8f, 0.12f, fz), 0.09f, 0.08f, 1.15f, 5, ColBambooDry);
+                    }
+                    b.AddBox(new Vector3(-2.8f, 0.82f, 1.75f), new Vector3(0.12f, 0.12f, 2.6f), ColBamboo);
+                    b.AddBox(new Vector3(2.8f, 0.82f, 1.75f), new Vector3(0.12f, 0.12f, 2.6f), ColBamboo);
+                    break;
+
+                case BuildingType.RiverTradeDock:
+                    // Bến Thương Thuyền: timber wharf pier on pilings, tiled customs/trade pavilion, cargo crates & mooring bollards (fits within 2*R = 7.2m)
+                    b.AddBox(new Vector3(0f, 0.36f, 1.0f), new Vector3(3.6f, 0.24f, 5.0f), ColWarmWood);
+                    for (int iz = -1; iz <= 2; iz++)
+                    {
+                        b.AddCylinder(new Vector3(-1.55f, -1.2f, iz * 1.15f + 0.45f), 0.15f, 0.14f, 1.75f, 6, ColDarkWood);
+                        b.AddCylinder(new Vector3(1.55f, -1.2f, iz * 1.15f + 0.45f), 0.15f, 0.14f, 1.75f, 6, ColDarkWood);
+                    }
+                    // Mooring bollards at river end
+                    b.AddCylinder(new Vector3(-1.55f, 0.48f, 3.25f), 0.18f, 0.16f, 0.65f, 6, ColDarkWood);
+                    b.AddCylinder(new Vector3(1.55f, 0.48f, 3.25f), 0.18f, 0.16f, 0.65f, 6, ColDarkWood);
+                    // Shore-side riverside trading pavilion with terracotta curved roof
+                    b.AddBox(new Vector3(0f, 0.20f, -1.4f), new Vector3(4.5f, 0.40f, 2.8f), ColStone);
+                    b.AddBox(new Vector3(0f, 1.35f, -1.65f), new Vector3(3.8f, 2.0f, 2.1f), ColPlaster);
+                    b.AddBox(new Vector3(0f, 1.15f, -0.58f), new Vector3(1.3f, 1.65f, 0.16f), ColDarkWood);
+                    b.AddCurvedVietnameseRoof(new Vector3(0f, 2.35f, -1.4f), 5.2f, 3.4f, 1.70f, 0.34f, ColTerracotta, ColGoldTrim);
+                    // Trade crates & silk/spice bales on pier
+                    b.AddBox(new Vector3(-1.0f, 0.80f, 1.1f), new Vector3(0.85f, 0.72f, 0.85f), ColBambooDry, 12f);
+                    b.AddBox(new Vector3(0.95f, 0.78f, 1.85f), new Vector3(0.95f, 0.68f, 0.78f), ColLanternRed * 0.9f, -8f);
+                    break;
+
                 default:
                     // Versatile charming Vietnamese workshop (Woodcutter, Forager, FirewoodYard, Sawmill, Quarry, Mill, Kitchen, Blacksmith, Tailor)
                     BuildWorkshopVariant(b, type);
@@ -540,19 +911,30 @@ namespace WhereKingdomsGrow.Runtime.Visuals
             bool hasTileRoof = type == BuildingType.VillageKitchen || type == BuildingType.Blacksmith || type == BuildingType.TailorWorkshop || type == BuildingType.RiceMill;
             Color roofCol = hasTileRoof ? ColTerracotta : ColThatch;
             Color wallCol = hasTileRoof ? ColPlaster : ColMudWall;
+            float footprintR = BuildingCatalog.Get(type).FootprintRadius;
+            float roofW = Mathf.Min(5.9f, footprintR * 1.80f);
+            float roofD = Mathf.Min(4.7f, footprintR * 1.48f);
 
-            b.AddBox(new Vector3(0f, 0.16f, 0f), new Vector3(5.0f, 0.32f, 4.0f), ColStone * 0.94f);
-            b.AddBox(new Vector3(-0.5f, 1.3f, -0.3f), new Vector3(3.4f, 2.0f, 2.8f), wallCol);
+            b.AddBox(new Vector3(0f, 0.16f, 0f), new Vector3(Mathf.Min(5.0f, footprintR * 1.58f), 0.32f, Mathf.Min(4.0f, footprintR * 1.28f)), ColStone * 0.94f);
+            b.AddBox(new Vector3(-0.5f, 1.3f, -0.3f), new Vector3(3.2f, 2.0f, 2.7f), wallCol);
             // Open side work shed
-            b.AddCylinder(new Vector3(2.1f, 0.32f, 1.4f), 0.12f, 0.11f, 2.0f, 5, ColDarkWood);
-            b.AddCylinder(new Vector3(2.1f, 0.32f, -1.4f), 0.12f, 0.11f, 2.0f, 5, ColDarkWood);
-            b.AddCurvedVietnameseRoof(new Vector3(0.2f, 2.25f, 0f), 6.0f, 4.8f, 1.65f, hasTileRoof ? 0.30f : 0.12f, roofCol, ColDarkWood);
+            b.AddCylinder(new Vector3(1.95f, 0.32f, 1.35f), 0.12f, 0.11f, 2.0f, 5, ColDarkWood);
+            b.AddCylinder(new Vector3(1.95f, 0.32f, -1.35f), 0.12f, 0.11f, 2.0f, 5, ColDarkWood);
+            b.AddCurvedVietnameseRoof(new Vector3(0.1f, 2.25f, 0f), roofW, roofD, 1.65f, hasTileRoof ? 0.30f : 0.12f, roofCol, ColDarkWood);
 
             // Signature craft props so every workshop is immediately recognizable from afar!
             if (type == BuildingType.WoodcutterCamp || type == BuildingType.Sawmill || type == BuildingType.FirewoodYard)
             {
-                b.AddBox(new Vector3(1.8f, 0.55f, 0.3f), new Vector3(1.4f, 0.45f, 1.6f), ColWarmWood, 6f);
-                b.AddCylinder(new Vector3(1.8f, 0.32f, -1.1f), 0.38f, 0.35f, 0.65f, 7, ColDarkWood); // Chopping stump
+                b.AddBox(new Vector3(1.7f, 0.55f, 0.3f), new Vector3(1.3f, 0.45f, 1.5f), ColWarmWood, 6f);
+                b.AddCylinder(new Vector3(1.7f, 0.32f, -1.0f), 0.36f, 0.33f, 0.65f, 7, ColDarkWood); // Chopping stump
+            }
+            else if (type == BuildingType.ForagerHut)
+            {
+                // Woven berry & herb harvest baskets
+                b.AddCylinder(new Vector3(1.65f, 0.32f, 0.45f), 0.36f, 0.42f, 0.42f, 7, ColBambooDry);
+                b.AddPolyBlob(new Vector3(1.65f, 0.78f, 0.45f), new Vector3(0.32f, 0.18f, 0.32f), ColLanternRed, 2, 5, 3);
+                b.AddCylinder(new Vector3(1.75f, 0.32f, -0.55f), 0.32f, 0.38f, 0.38f, 7, ColBambooDry);
+                b.AddPolyBlob(new Vector3(1.75f, 0.74f, -0.55f), new Vector3(0.28f, 0.16f, 0.28f), ColLeafBright, 2, 5, 5);
             }
             else if (type == BuildingType.StoneQuarry)
             {
@@ -756,6 +1138,97 @@ namespace WhereKingdomsGrow.Runtime.Visuals
             b.AddBox(Vector3.zero, new Vector3(0.06f, 0.06f, 0.9f), ColBambooDry);
             b.AddBox(new Vector3(0f, 0f, 0.45f), new Vector3(0.12f, 0.12f, 0.2f), ColIron);
             return b.Build("Arrow");
+        }
+
+        private Mesh BuildVietnameseBuffaloMesh()
+        {
+            var b = new ProceduralMeshBuilder();
+            Color hide = new Color(0.24f, 0.25f, 0.28f);
+            Color hideDark = new Color(0.18f, 0.19f, 0.22f);
+            Color hornCol = new Color(0.82f, 0.78f, 0.68f);
+
+            // Sturdy Vietnamese water buffalo torso & shoulder hump
+            b.AddBox(new Vector3(0f, 0.96f, 0f), new Vector3(0.92f, 0.84f, 1.85f), hide);
+            b.AddBox(new Vector3(0f, 1.24f, 0.45f), new Vector3(0.76f, 0.42f, 0.72f), hide * 0.96f);
+            // Neck & head
+            b.AddBox(new Vector3(0f, 1.08f, 1.12f), new Vector3(0.54f, 0.50f, 0.68f), hide);
+            b.AddBox(new Vector3(0f, 0.96f, 1.48f), new Vector3(0.38f, 0.30f, 0.34f), hideDark);
+            // Iconic sweeping crescent horns (Sừng trâu cong)
+            b.AddBox(new Vector3(-0.46f, 1.38f, 1.04f), new Vector3(0.62f, 0.12f, 0.14f), hornCol, 24f, -12f);
+            b.AddBox(new Vector3(0.46f, 1.38f, 1.04f), new Vector3(0.62f, 0.12f, 0.14f), hornCol, -24f, -12f);
+            b.AddBox(new Vector3(-0.74f, 1.54f, 0.86f), new Vector3(0.14f, 0.34f, 0.12f), hornCol, 15f, -20f);
+            b.AddBox(new Vector3(0.74f, 1.54f, 0.86f), new Vector3(0.14f, 0.34f, 0.12f), hornCol, -15f, -20f);
+            // Four strong legs + tail
+            b.AddBox(new Vector3(-0.34f, 0.32f, 0.62f), new Vector3(0.20f, 0.66f, 0.22f), hideDark);
+            b.AddBox(new Vector3(0.34f, 0.32f, 0.62f), new Vector3(0.20f, 0.66f, 0.22f), hideDark);
+            b.AddBox(new Vector3(-0.34f, 0.32f, -0.64f), new Vector3(0.20f, 0.66f, 0.22f), hideDark);
+            b.AddBox(new Vector3(0.34f, 0.32f, -0.64f), new Vector3(0.20f, 0.66f, 0.22f), hideDark);
+            b.AddBox(new Vector3(0f, 0.72f, -1.02f), new Vector3(0.10f, 0.56f, 0.10f), hideDark, 0f, 16f);
+
+            return b.Build("VietnameseBuffalo");
+        }
+
+        private Mesh BuildOxCartCargoMesh()
+        {
+            var b = new ProceduralMeshBuilder();
+            // Wooden ox-cart tray, drawbars, two spoked wheels & timber/stone cargo load
+            b.AddBox(new Vector3(0f, 0.56f, 0f), new Vector3(1.30f, 0.18f, 1.50f), ColWarmWood);
+            b.AddBox(new Vector3(-0.62f, 0.85f, 0f), new Vector3(0.10f, 0.50f, 1.50f), ColDarkWood);
+            b.AddBox(new Vector3(0.62f, 0.85f, 0f), new Vector3(0.10f, 0.50f, 1.50f), ColDarkWood);
+            b.AddBox(new Vector3(-0.42f, 0.62f, 1.05f), new Vector3(0.10f, 0.10f, 1.10f), ColDarkWood);
+            b.AddBox(new Vector3(0.42f, 0.62f, 1.05f), new Vector3(0.10f, 0.10f, 1.10f), ColDarkWood);
+            // Wheels
+            b.AddBox(new Vector3(-0.74f, 0.42f, -0.05f), new Vector3(0.12f, 0.84f, 0.84f), ColDarkWood);
+            b.AddBox(new Vector3(0.74f, 0.42f, -0.05f), new Vector3(0.12f, 0.84f, 0.84f), ColDarkWood);
+            // Stacked heavy cargo bundle
+            b.AddBox(new Vector3(0f, 0.92f, -0.08f), new Vector3(1.05f, 0.56f, 1.20f), ColBambooDry);
+            return b.Build("BuffaloOxCart");
+        }
+
+        private Mesh BuildTradeBoatMesh()
+        {
+            var b = new ProceduralMeshBuilder();
+            // Traditional Vietnamese river merchant sampan/junk (Thương Thuyền)
+            b.AddBox(new Vector3(0f, 0.30f, 0f), new Vector3(2.15f, 0.68f, 5.2f), ColDarkWood);
+            b.AddBox(new Vector3(0f, 0.42f, 3.0f), new Vector3(1.35f, 0.62f, 1.35f), ColWarmWood, 45f);
+            b.AddBox(new Vector3(0f, 0.42f, -2.9f), new Vector3(1.40f, 0.58f, 1.20f), ColWarmWood, 45f);
+            // Deck planks
+            b.AddBox(new Vector3(0f, 0.66f, 0f), new Vector3(1.90f, 0.10f, 4.9f), ColWarmWood);
+            // Woven bamboo arched canopy (Mui thuyền)
+            b.AddBox(new Vector3(0f, 1.20f, -1.05f), new Vector3(1.75f, 1.05f, 2.25f), ColThatch);
+            b.AddBox(new Vector3(0f, 1.76f, -1.05f), new Vector3(1.45f, 0.24f, 2.35f), ColBambooDry);
+            // Mast & traditional lug sail (Buồm cánh dơi)
+            b.AddCylinder(new Vector3(0f, 0.65f, 0.95f), 0.11f, 0.08f, 4.4f, 6, ColDarkWood);
+            b.AddBox(new Vector3(0f, 3.15f, 1.10f), new Vector3(2.9f, 2.85f, 0.12f), new Color(0.88f, 0.66f, 0.36f), 6f);
+            b.AddBox(new Vector3(0f, 3.95f, 1.12f), new Vector3(3.05f, 0.10f, 0.14f), ColDarkWood, 6f);
+            b.AddBox(new Vector3(0f, 2.35f, 1.12f), new Vector3(3.05f, 0.10f, 0.14f), ColDarkWood, 6f);
+            // Merchant goods crates on foredeck
+            b.AddBox(new Vector3(-0.48f, 0.98f, 1.85f), new Vector3(0.68f, 0.56f, 0.68f), ColLanternRed);
+            b.AddBox(new Vector3(0.45f, 0.96f, 1.75f), new Vector3(0.66f, 0.52f, 0.72f), ColGoldTrim);
+            return b.Build("VietnameseTradeBoat");
+        }
+
+        private Mesh BuildRiverLanternLotusMesh()
+        {
+            var b = new ProceduralMeshBuilder();
+            Color lotusPink = new Color(0.95f, 0.56f, 0.68f);
+            Color lotusLeaf = new Color(0.24f, 0.52f, 0.24f);
+            b.AddCylinder(new Vector3(0f, 0f, 0f), 0.34f, 0.36f, 0.05f, 8, lotusLeaf);
+            for (int i = 0; i < 6; i++)
+            {
+                float a = i * Mathf.PI * 2f / 6f;
+                float px = Mathf.Cos(a) * 0.22f;
+                float pz = Mathf.Sin(a) * 0.22f;
+                b.AddBox(new Vector3(px, 0.14f, pz), new Vector3(0.18f, 0.20f, 0.08f), lotusPink, -a * Mathf.Rad2Deg + 90f, 22f);
+            }
+            return b.Build("RiverLanternLotus");
+        }
+
+        private Mesh BuildRiverLanternOrbMesh()
+        {
+            var b = new ProceduralMeshBuilder();
+            b.AddPolyBlob(Vector3.zero, new Vector3(0.16f, 0.22f, 0.16f), new Color(1.0f, 0.84f, 0.34f), 2, 6, 3);
+            return b.Build("RiverLanternOrb");
         }
     }
 }

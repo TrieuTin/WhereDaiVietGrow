@@ -14,7 +14,6 @@ namespace WhereKingdomsGrow.Runtime.Visuals
         private Material _terrainMat;
         private Texture2D _controlTex;
         private Color[] _controlPixels;
-        private GameObject _waterPlane;
 
         public void Initialize()
         {
@@ -49,11 +48,11 @@ namespace WhereKingdomsGrow.Runtime.Visuals
 
         private void BuildWaterPlane()
         {
-            _waterPlane = new GameObject("ValleyRiverAndPondWater");
-            _waterPlane.transform.SetParent(transform, false);
+            var waterPlane = new GameObject("ValleyRiverAndPondWater");
+            waterPlane.transform.SetParent(transform, false);
 
-            var mf = _waterPlane.AddComponent<MeshFilter>();
-            var mr = _waterPlane.AddComponent<MeshRenderer>();
+            var mf = waterPlane.AddComponent<MeshFilter>();
+            var mr = waterPlane.AddComponent<MeshRenderer>();
 
             int seg = 48;
             float size = WorldGrid.WorldSize;

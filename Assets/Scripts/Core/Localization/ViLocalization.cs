@@ -89,6 +89,10 @@ namespace WhereKingdomsGrow.Core.Localization
             BuildingType.Blacksmith => "Lò Rèn Làng",
             BuildingType.TailorWorkshop => "Xưởng Dệt May",
             BuildingType.VillageMarket => "Chợ Phiên",
+            BuildingType.WoodenBridge => "Cầu Gỗ Qua Sông",
+            BuildingType.VillageGate => "Cổng Làng Cổ",
+            BuildingType.BuffaloBarn => "Chuồng Trâu Cày",
+            BuildingType.RiverTradeDock => "Bến Thương Thuyền",
             _ => type.ToString()
         };
 
@@ -115,6 +119,10 @@ namespace WhereKingdomsGrow.Core.Localization
             BuildingType.Blacksmith => "Rèn sắt thành nông cụ tăng năng suất lao động và trang bị cho dân binh.",
             BuildingType.TailorWorkshop => "May áo ấm giúp dân làng làm việc thoải mái trong mùa đông lạnh.",
             BuildingType.VillageMarket => "Nơi trao đổi hàng hóa sầm uất và đón thương buôn ghé chợ phiên theo mùa.",
+            BuildingType.WoodenBridge => "Cầu gỗ bắc qua sông/ao giúp dân làng đi lại thuận tiện giữa hai bờ.",
+            BuildingType.VillageGate => "Cổng làng cổ mái ngói — dân làng đi qua tự do, tăng hạnh phúc và làm chậm kẻ lạ mặt.",
+            BuildingType.BuffaloBarn => "Nuôi 2 trâu kéo: tự động cày ruộng lúa (+35% sản lượng, +20% tốc độ mọc) và chở vật liệu gấp 3 lần.",
+            BuildingType.RiverTradeDock => "Đặt ven bờ sông/hồ để đón thương thuyền cập bến theo mùa, giao dịch đa mặt hàng và mở rộng kho.",
             _ => ""
         };
 
@@ -171,6 +179,7 @@ namespace WhereKingdomsGrow.Core.Localization
             JobType.Blacksmith => "Thợ rèn",
             JobType.Tailor => "Thợ may",
             JobType.Merchant => "Thương nhân chợ",
+            JobType.Herder => "Người Chăn Trâu",
             _ => job.ToString()
         };
 

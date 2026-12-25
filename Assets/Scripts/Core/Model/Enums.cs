@@ -49,7 +49,11 @@ namespace WhereKingdomsGrow.Core.Model
         Watchtower = 17,     // Chòi Canh Làng
         Blacksmith = 18,     // Lò Rèn Làng
         TailorWorkshop = 19, // Xưởng Dệt May
-        VillageMarket = 20   // Chợ Phiên
+        VillageMarket = 20,  // Chợ Phiên
+        WoodenBridge = 21,   // Cầu Gỗ Qua Sông
+        VillageGate = 22,    // Cổng Làng Cổ
+        BuffaloBarn = 23,    // Chuồng Trâu Cày
+        RiverTradeDock = 24  // Bến Thương Thuyền
     }
 
     public enum Season
@@ -92,7 +96,8 @@ namespace WhereKingdomsGrow.Core.Model
         Guard = 11,       // Lính gác Chòi canh
         Blacksmith = 12,  // Thợ rèn
         Tailor = 13,      // Thợ may
-        Merchant = 14     // Quản chợ phiên
+        Merchant = 14,    // Quản chợ phiên
+        Herder = 15       // Người Chăn Trâu
     }
 
     public enum VillagerState

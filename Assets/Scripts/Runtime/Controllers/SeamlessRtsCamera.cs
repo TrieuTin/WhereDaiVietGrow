@@ -15,6 +15,7 @@ namespace WhereKingdomsGrow.Runtime.Controllers
         public float MaxDistance = 74f;
         public float TargetDistance = 26f;
         public float TargetYaw = 35f;
+        public float PanSpeedMultiplier { get; set; } = 1.0f;
 
         private Vector3 _targetFocus;
         private float _currentDistance;
@@ -27,6 +28,7 @@ namespace WhereKingdomsGrow.Runtime.Controllers
         private bool _draggingPan;
 
         public bool IsFollowing => _followTarget != null;
+        public Vector3 CurrentFocusPosition => _currentFocus;
 
         public void Initialize(WorldGrid grid)
         {
@@ -78,7 +80,8 @@ namespace WhereKingdomsGrow.Runtime.Controllers
                 _followTarget = null;
                 Vector3 fwd = Quaternion.Euler(0f, _currentYaw, 0f) * Vector3.forward;
                 Vector3 right = Quaternion.Euler(0f, _currentYaw, 0f) * Vector3.right;
-                float panSpeed = Mathf.Lerp(10f, 52f, Mathf.InverseLerp(MinDistance, MaxDistance, _currentDistance));
+                float panMult = Mathf.Clamp(PanSpeedMultiplier, 0.25f, 3.0f);
+                float panSpeed = Mathf.Lerp(10f, 52f, Mathf.InverseLerp(MinDistance, MaxDistance, _currentDistance)) * panMult;
                 _targetFocus += (fwd * vIn + right * hIn).normalized * (panSpeed * dt);
             }
 
@@ -106,7 +109,8 @@ namespace WhereKingdomsGrow.Runtime.Controllers
             {
                 Vector3 fwd = Quaternion.Euler(0f, _currentYaw, 0f) * Vector3.forward;
                 Vector3 right = Quaternion.Euler(0f, _currentYaw, 0f) * Vector3.right;
-                float dragScale = _currentDistance * 0.0022f;
+                float panMult = Mathf.Clamp(PanSpeedMultiplier, 0.25f, 3.0f);
+                float dragScale = _currentDistance * 0.0022f * panMult;
                 _targetFocus -= (right * mouseDelta.x + fwd * mouseDelta.y) * dragScale;
             }
 

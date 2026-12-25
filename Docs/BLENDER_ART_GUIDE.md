@@ -99,6 +99,10 @@ Assets/Art/Blender/
 | `TailorWorkshop` | Xưởng Dệt May | `3.4 m` | `6.0 × 5.0 m` | `4.0 m` | 900 – 1,600 | — |
 | `BambooPalisade` | Lũy Tre Làng | `2.0 m` | `3.8 × 1.2 m` | `2.6 m` | 400 – 800 | — |
 | `Watchtower` | Chòi Canh Làng | `2.6 m` | `4.4 × 4.4 m` | `6.6 m` | 1,000 – 1,800 | `Socket_Lantern` |
+| `WoodenBridge` | Cầu Gỗ Qua Sông *(bắc qua nước)* | `3.2 m` | `3.6 × 9.0 m` | `1.8 m` | 600 – 1,200 | `Socket_Lantern` |
+| `VillageGate` | Cổng Làng Cổ *(dân đi xuyên qua)* | `2.6 m` | `4.8 × 2.8 m` | `4.6 m` | 900 – 1,600 | `Socket_Lantern` |
+| `BuffaloBarn` | Chuồng Trâu Cày | `4.0 m` | `7.2 × 5.8 m` | `3.8 m` | 900 – 1,600 | — |
+| `RiverTradeDock` | Bến Thương Thuyền *(sát bờ nước)* | `3.6 m` | `5.8 × 6.4 m` | `3.8 m` | 1,000 – 1,800 | `Socket_Lantern` |
 
 ### Nhân vật & Tự nhiên
 | Đối tượng | Chiều cao chuẩn | Poly Budget (Tris) | Ghi chú |

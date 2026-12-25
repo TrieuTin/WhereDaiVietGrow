@@ -22,6 +22,10 @@ namespace WhereKingdomsGrow.Core.Model
         public bool IsDefenseTower;
         public bool IsPalisade;
         public bool IsFarm;
+        public bool IsBridge;
+        public bool IsGate;
+        public bool IsBuffaloBarn;
+        public bool IsTradeDock;
         public bool BuildableInMenu = true;
         public BuildingType? UpgradesTo;
         public ResourceAmount[] UpgradeCosts;
@@ -36,6 +40,8 @@ namespace WhereKingdomsGrow.Core.Model
         private static readonly Dictionary<BuildingType, BuildingDefinition> _defs = BuildDefinitions();
 
         public static BuildingDefinition Get(BuildingType type) => _defs[type];
+
+        public static bool TryGet(BuildingType type, out BuildingDefinition def) => _defs.TryGetValue(type, out def);
 
         public static IReadOnlyCollection<BuildingDefinition> All => _defs.Values;
 
@@ -171,6 +177,27 @@ namespace WhereKingdomsGrow.Core.Model
                     HappinessRadius = 32f,
                     IsSocialHub = true
                 },
+                [BuildingType.RiverTradeDock] = new BuildingDefinition
+                {
+                    Type = BuildingType.RiverTradeDock,
+                    Category = BuildingCategory.Housing,
+                    RequiredTier = VillageTier.AncientVillage,
+                    FootprintRadius = 3.6f,
+                    WorkSecondsRequired = 22f,
+                    BuildCosts = new[]
+                    {
+                        new ResourceAmount(ResourceType.Log, 12),
+                        new ResourceAmount(ResourceType.Plank, 10),
+                        new ResourceAmount(ResourceType.Stone, 6)
+                    },
+                    MaxWorkers = 1,
+                    WorkerJob = JobType.Merchant,
+                    RequiresWaterEdge = true,
+                    IsTradeDock = true,
+                    StorageBonus = 120,
+                    HappinessAura = 8f,
+                    HappinessRadius = 18f
+                },
 
                 // FOOD & AGRICULTURE
                 [BuildingType.ForagerHut] = new BuildingDefinition
@@ -183,8 +210,8 @@ namespace WhereKingdomsGrow.Core.Model
                     BuildCosts = new[] { new ResourceAmount(ResourceType.Log, 5), new ResourceAmount(ResourceType.Bamboo, 4) },
                     MaxWorkers = 3,
                     WorkerJob = JobType.Forager,
-                    RecipeOutputs = new[] { new ResourceAmount(ResourceType.RawFood, 4) },
-                    ProductionCycleSeconds = 14f
+                    RecipeOutputs = new[] { new ResourceAmount(ResourceType.RawFood, 5) },
+                    ProductionCycleSeconds = 12f
                 },
                 [BuildingType.FishingDock] = new BuildingDefinition
                 {
@@ -197,8 +224,8 @@ namespace WhereKingdomsGrow.Core.Model
                     MaxWorkers = 2,
                     WorkerJob = JobType.Fisher,
                     RequiresWaterEdge = true,
-                    RecipeOutputs = new[] { new ResourceAmount(ResourceType.RawFood, 5) },
-                    ProductionCycleSeconds = 13f
+                    RecipeOutputs = new[] { new ResourceAmount(ResourceType.RawFood, 6) },
+                    ProductionCycleSeconds = 12f
                 },
                 [BuildingType.RicePaddy] = new BuildingDefinition
                 {
@@ -223,9 +250,9 @@ namespace WhereKingdomsGrow.Core.Model
                     BuildCosts = new[] { new ResourceAmount(ResourceType.Log, 8), new ResourceAmount(ResourceType.Stone, 6) },
                     MaxWorkers = 2,
                     WorkerJob = JobType.Miller,
-                    RecipeInputs = new[] { new ResourceAmount(ResourceType.Paddy, 3) },
+                    RecipeInputs = new[] { new ResourceAmount(ResourceType.Paddy, 2) },
                     RecipeOutputs = new[] { new ResourceAmount(ResourceType.Rice, 4) },
-                    ProductionCycleSeconds = 12f
+                    ProductionCycleSeconds = 11f
                 },
                 [BuildingType.VillageKitchen] = new BuildingDefinition
                 {
@@ -239,8 +266,25 @@ namespace WhereKingdomsGrow.Core.Model
                     WorkerJob = JobType.Cook,
                     WarmthRadius = 8f,
                     RecipeInputs = new[] { new ResourceAmount(ResourceType.Rice, 2), new ResourceAmount(ResourceType.Firewood, 1) },
-                    RecipeOutputs = new[] { new ResourceAmount(ResourceType.Meal, 5) },
-                    ProductionCycleSeconds = 14f
+                    RecipeOutputs = new[] { new ResourceAmount(ResourceType.Meal, 6) },
+                    ProductionCycleSeconds = 13f
+                },
+                [BuildingType.BuffaloBarn] = new BuildingDefinition
+                {
+                    Type = BuildingType.BuffaloBarn,
+                    Category = BuildingCategory.Food,
+                    RequiredTier = VillageTier.AncientVillage,
+                    FootprintRadius = 4.0f,
+                    WorkSecondsRequired = 20f,
+                    BuildCosts = new[]
+                    {
+                        new ResourceAmount(ResourceType.Log, 10),
+                        new ResourceAmount(ResourceType.Plank, 8),
+                        new ResourceAmount(ResourceType.Bamboo, 8)
+                    },
+                    MaxWorkers = 2,
+                    WorkerJob = JobType.Herder,
+                    IsBuffaloBarn = true
                 },
 
                 // RESOURCES & CRAFTS
@@ -337,6 +381,21 @@ namespace WhereKingdomsGrow.Core.Model
                     RecipeOutputs = new[] { new ResourceAmount(ResourceType.Coat, 2) },
                     ProductionCycleSeconds = 18f
                 },
+                [BuildingType.WoodenBridge] = new BuildingDefinition
+                {
+                    Type = BuildingType.WoodenBridge,
+                    Category = BuildingCategory.Resource,
+                    RequiredTier = VillageTier.SmallHamlet,
+                    FootprintRadius = 3.2f,
+                    WorkSecondsRequired = 14f,
+                    BuildCosts = new[]
+                    {
+                        new ResourceAmount(ResourceType.Log, 10),
+                        new ResourceAmount(ResourceType.Plank, 6),
+                        new ResourceAmount(ResourceType.Bamboo, 6)
+                    },
+                    IsBridge = true
+                },
 
                 // LIGHT OPTIONAL DEFENSE
                 [BuildingType.BambooPalisade] = new BuildingDefinition
@@ -349,6 +408,24 @@ namespace WhereKingdomsGrow.Core.Model
                     BuildCosts = new[] { new ResourceAmount(ResourceType.Bamboo, 6), new ResourceAmount(ResourceType.Log, 2) },
                     HappinessAura = 3f,
                     HappinessRadius = 10f,
+                    IsPalisade = true
+                },
+                [BuildingType.VillageGate] = new BuildingDefinition
+                {
+                    Type = BuildingType.VillageGate,
+                    Category = BuildingCategory.Defense,
+                    RequiredTier = VillageTier.SmallHamlet,
+                    FootprintRadius = 2.6f,
+                    WorkSecondsRequired = 14f,
+                    BuildCosts = new[]
+                    {
+                        new ResourceAmount(ResourceType.Log, 8),
+                        new ResourceAmount(ResourceType.Bamboo, 6),
+                        new ResourceAmount(ResourceType.Stone, 4)
+                    },
+                    HappinessAura = 6f,
+                    HappinessRadius = 14f,
+                    IsGate = true,
                     IsPalisade = true
                 },
                 [BuildingType.Watchtower] = new BuildingDefinition

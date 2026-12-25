@@ -11,6 +11,9 @@ namespace WhereKingdomsGrow.Core.Model
         private readonly int[] _amounts = new int[AllTypes.Length];
         public int StorageCapacity { get; set; } = 320;
 
+        [NonSerialized] public Action<ResourceType, int> OnAdded;
+        [NonSerialized] public Action<ResourceType, int> OnConsumed;
+
         public int Get(ResourceType type) => _amounts[(int)type];
 
         public void Set(ResourceType type, int amount)
@@ -36,6 +39,7 @@ namespace WhereKingdomsGrow.Core.Model
             int free = Math.Max(0, StorageCapacity - TotalItems);
             int actual = Math.Min(amount, free);
             _amounts[(int)type] += actual;
+            if (actual > 0) OnAdded?.Invoke(type, actual);
             return actual;
         }
 
@@ -43,6 +47,7 @@ namespace WhereKingdomsGrow.Core.Model
         {
             if (amount <= 0) return;
             _amounts[(int)type] += amount;
+            OnAdded?.Invoke(type, amount);
         }
 
         public bool Has(ResourceType type, int amount) => _amounts[(int)type] >= amount;
@@ -63,6 +68,7 @@ namespace WhereKingdomsGrow.Core.Model
             if (amount <= 0) return true;
             if (_amounts[(int)type] < amount) return false;
             _amounts[(int)type] -= amount;
+            OnConsumed?.Invoke(type, amount);
             return true;
         }
 
@@ -72,7 +78,11 @@ namespace WhereKingdomsGrow.Core.Model
             if (costs != null)
             {
                 for (int i = 0; i < costs.Length; i++)
+                {
+                    if (costs[i].Amount <= 0) continue;
                     _amounts[(int)costs[i].Type] -= costs[i].Amount;
+                    OnConsumed?.Invoke(costs[i].Type, costs[i].Amount);
+                }
             }
             return true;
         }
@@ -86,6 +96,7 @@ namespace WhereKingdomsGrow.Core.Model
 
         public void ImportArray(int[] values)
         {
+            Array.Clear(_amounts, 0, _amounts.Length);
             if (values == null) return;
             int len = Math.Min(values.Length, _amounts.Length);
             for (int i = 0; i < len; i++)
